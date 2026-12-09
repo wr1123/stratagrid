@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arch Diagram Studio</title>
+  <link rel="stylesheet" href="/static/css/studio.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <button type="button" id="btnToggleLeft" class="mobile-only-btn" title="Componentes">☰ Nodos</button>
+      <span class="brand-dot"></span>
+      <strong>Arch Studio</strong>
+      <span class="badge-step">v1.0</span>
+    </div>
+
+    <div class="doc-meta">
+      <input id="docTitle" type="text" value="Pipeline de Datos · Arquitectura" aria-label="Título del diagrama" />
+    </div>
+
+    <div class="toolbar-actions">
+      <button type="button" id="btnTemplates" class="btn-ghost" title="Cargar plantilla o diagrama guardado">
+        📂 Abrir
+      </button>
+      <button type="button" id="btnSaveServer" class="btn-ghost" title="Guardar en el servidor">
+        💾 Guardar
+      </button>
+      <div class="segmented" title="Tema del diagrama exportable">
+        <button type="button" id="btnThemeDark" class="seg-btn active">Oscuro</button>
+        <button type="button" id="btnThemeLight" class="seg-btn">Claro</button>
+      </div>
+      <label class="toggle-chip" title="Ajustar nodos a cuadrícula">
+        <input id="chkSnap" type="checkbox" checked />
+        <span>Imán</span>
+      </label>
+      <button type="button" id="btnToggleRight" class="mobile-only-btn" title="Propiedades">⚙ Props</button>
+      <button type="button" id="btnExportHtml" class="btn-primary" title="Obtener código HTML y SVG listo para usar">
+        &lt;/&gt; Código HTML
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Panel izquierdo: Catálogo universal -->
+    <aside class="panel panel-left" id="panelLeft">
+      <div class="panel-header">
+        <span>Componentes</span>
+        <button type="button" class="panel-close" data-close="panelLeft">✕</button>
+      </div>
+      <div class="search-box">
+        <input id="nodeSearch" type="search" placeholder="Buscar (AWS, DuckDB, FastAPI, Bronze...)" />
+      </div>
+      <div id="paletteContainer" class="palette-scroll"></div>
+    </aside>
+
+    <!-- Panel central: Lienzo SVG interactivo -->
+    <section class="canvas-stage" id="canvasStage" data-diagram-theme="dark">
+      <svg id="diagramSvg" xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+        <defs id="svgDefs">
+          <pattern id="gridSmall" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M 20 0 L 0 0 0 20" fill="none" class="grid-line-sm" stroke-width="0.6" />
+          </pattern>
+          <pattern id="gridMajor" width="100" height="100" patternUnits="userSpaceOnUse">
+            <rect width="100" height="100" fill="url(#gridSmall)" />
+            <path d="M 100 0 L 0 0 0 100" fill="none" class="grid-line-lg" stroke-width="1" />
+          </pattern>
+        </defs>
+
+        <rect id="gridBackdrop" x="-10000" y="-10000" width="20000" height="20000" fill="url(#gridMajor)" />
+
+        <g id="viewport">
+          <g id="layerGroups"></g>
+          <g id="layerEdges"></g>
+          <g id="layerDraftEdge"></g>
+          <g id="layerNodes"></g>
+          <g id="layerOverlay">
+            <text id="emptyHint1" x="48" y="64" class="canvas-hint-title">Arrastra o toca un componente para agregarlo</text>
+            <text id="emptyHint2" x="48" y="88" class="canvas-hint-sub">O pulsa "📂 Abrir" arriba para cargar una arquitectura de ejemplo</text>
+          </g>
+        </g>
+      </svg>
+
+      <div class="zoom-hud">
+        <button type="button" id="btnZoomOut" title="Alejar">−</button>
+        <span id="zoomLabel">100%</span>
+        <button type="button" id="btnZoomIn" title="Acercar">+</button>
+        <button type="button" id="btnZoomReset" title="Restablecer vista">1:1</button>
+      </div>
+    </section>
+
+    <!-- Panel derecho: Inspector de propiedades -->
+    <aside class="panel panel-right" id="panelRight">
+      <div class="panel-header">
+        <span>Propiedades</span>
+        <button type="button" class="panel-close" data-close="panelRight">✕</button>
+      </div>
+      <div id="inspectorContainer" class="inspector-scroll"></div>
+    </aside>
+  </main>
+
+  <!-- Modal Exportar Código HTML / SVG -->
+  <div id="exportModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong>Exportar código para HTML / Web App</strong>
+        <button type="button" id="btnCloseExport" class="panel-close" style="display:inline-flex;">✕</button>
+      </div>
+      <div class="modal-toolbar">
+        <div class="segmented">
+          <button type="button" id="expFormatHtml" class="seg-btn active">HTML + SVG (&lt;figure&gt;)</button>
+          <button type="button" id="expFormatSvg" class="seg-btn">Solo &lt;svg&gt;</button>
+        </div>
+        <label class="toggle-chip">
+          <input type="checkbox" id="expTransparent" />
+          <span>Fondo transparente</span>
+        </label>
+      </div>
+      <textarea id="exportCodeArea" class="code-output" readonly spellcheck="false"></textarea>
+      <div class="modal-actions">
+        <button type="button" id="btnDownloadJson" class="btn-ghost">⬇ Respaldo .json</button>
+        <button type="button" id="btnDownloadSvg" class="btn-ghost">⬇ Descargar .svg</button>
+        <button type="button" id="btnCopyCode" class="btn-primary">📋 Copiar código</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Abrir / Plantillas / Importar JSON -->
+  <div id="openModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <strong>Abrir plantilla o diagrama guardado</strong>
+        <button type="button" id="btnCloseOpen" class="panel-close" style="display:inline-flex;">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="cat-title">Plantillas incluidas</div>
+        <button type="button" id="btnLoadSampleMedallion" class="list-item-btn">
+          <strong>Pipeline Medallion + Dagster + FastAPI</strong>
+          <span>Arquitectura completa de datos con Bronze, Silver, Gold y API REST</span>
+        </button>
+        <button type="button" id="btnLoadSampleInfra" class="list-item-btn">
+          <strong>Homelab / Microservicios con Reverse Proxy</strong>
+          <span>Topología ortogonal con Proxy, Backend, PostgreSQL, Redis y Ollama</span>
+        </button>
+
+        <div class="cat-title" style="margin-top:14px;">Guardados en el servidor</div>
+        <div id="savedDiagramsList" class="saved-list"></div>
+
+        <div class="cat-title" style="margin-top:14px;">Importar archivo .json local</div>
+        <input type="file" id="fileImportJson" accept=".json,application/json" style="font-size:12px;color:var(--ui-muted);" />
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/static/js/canvas.js"></script>
+</body>
+</html>

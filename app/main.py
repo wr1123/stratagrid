@@ -1,0 +1,65 @@
+from pathlib import Path
+import json
+import re
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from app.schemas import DiagramDocument
+
+BASE_DIR = Path(__file__).resolve().parent
+STATIC_DIR = BASE_DIR / "static"
+DATA_DIR = BASE_DIR.parent / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(title="Arch Diagram Studio", version="0.1.0")
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+def _safe_slug(name: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", name.strip().lower()).strip("-")
+    return slug or "diagram"
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "version": "0.1.0"}
+
+
+@app.get("/api/diagrams")
+def list_diagrams():
+    items = []
+    for f in sorted(DATA_DIR.glob("*.json")):
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            items.append({
+                "id": f.stem,
+                "title": doc.get("title", f.stem),
+                "nodes": len(doc.get("nodes", [])),
+                "edges": len(doc.get("edges", [])),
+            })
+        except Exception:
+            continue
+    return {"diagrams": items}
+
+
+@app.post("/api/diagrams")
+def save_diagram(doc: DiagramDocument):
+    slug = _safe_slug(doc.id or doc.title)
+    doc.id = slug
+    target = DATA_DIR / f"{slug}.json"
+    target.write_text(doc.model_dump_json(indent=2), encoding="utf-8")
+    return {"saved": True, "id": slug}
+
+
+@app.get("/api/diagrams/{diagram_id}")
+def load_diagram(diagram_id: str):
+    slug = _safe_slug(diagram_id)
+    target = DATA_DIR / f"{slug}.json"
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="Diagrama no encontrado")
+    return json.loads(target.read_text(encoding="utf-8"))
