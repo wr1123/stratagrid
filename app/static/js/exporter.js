@@ -218,3 +218,41 @@ export function generateHtmlSnippet(docState, options = {}) {
   </figcaption>
 </figure>`;
 }
+
+export function exportSvgToPng(docState, options = {}) {
+  const scale = Number(options.scale) || 2;
+  const svgString = generateCleanSvg(docState, options);
+  const viewBoxMatch = svgString.match(/viewBox="([-\d.\s]+)"/);
+  const parts = viewBoxMatch ? viewBoxMatch[1].trim().split(/\s+/).map(Number) : [0, 0, 800, 400];
+  const width = Math.max(100, parts[2] || 800);
+  const height = Math.max(100, parts[3] || 400);
+
+  return new Promise((resolve, reject) => {
+    const svgBlob = new Blob([svgString], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new Image();
+
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+
+      canvas.toBlob((blob) => {
+        if (!blob) return reject(new Error("No se pudo generar el PNG"));
+        resolve(blob);
+      }, "image/png");
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Error al rasterizar SVG"));
+    };
+
+    img.src = url;
+  });
+}

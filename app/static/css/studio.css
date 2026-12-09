@@ -1262,3 +1262,63 @@ html, body {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   z-index: 200;
 }
+
+/* Tirador de redimensionamiento (Implementación 1) */
+.resize-handle {
+  fill: #10b981;
+  stroke: #0b0f17;
+  stroke-width: 1.8;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.diag-node.selected .resize-handle {
+  opacity: 1;
+}
+.btn-ghost:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Barra flotante de alineación (Implementación 2) */
+.align-hud {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  padding: 4px 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.align-hud button {
+  background: transparent;
+  border: none;
+  color: var(--ui-text);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.align-hud button:hover { background: #21262d; }
+.btn-row-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.btn-row-actions .btn-danger { margin-top: 0; }
+
+/* Mobile touch fix */
+.topbar { position: relative; z-index: 60; }
+.panel { z-index: 70; }
+.zoom-hud, .align-hud { z-index: 40; touch-action: manipulation; }
+button, select, input, label { touch-action: manipulation; }
+
+/* Direct finger drag on mobile */
+#diagramSvg { touch-action: none; -webkit-user-select: none; user-select: none; }
+.diag-node, .resize-handle, .node-port { touch-action: none; }

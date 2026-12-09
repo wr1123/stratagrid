@@ -63,3 +63,18 @@ def load_diagram(diagram_id: str):
     if not target.exists():
         raise HTTPException(status_code=404, detail="Diagrama no encontrado")
     return json.loads(target.read_text(encoding="utf-8"))
+
+
+from fastapi import Body, HTTPException
+from app.compose_parser import parse_compose_to_diagram
+
+@app.post("/api/import/compose")
+def import_docker_compose(payload: dict = Body(...)):
+    yaml_text = (payload.get("yaml") or "").strip()
+    title = (payload.get("title") or "Arquitectura Docker Compose").strip()
+    if not yaml_text:
+        raise HTTPException(status_code=400, detail="Pega el contenido de un docker-compose.yml")
+    try:
+        return parse_compose_to_diagram(yaml_text, title=title)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))

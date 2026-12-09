@@ -1,5 +1,5 @@
-import { state, nextId, snap } from "./state.js";
-import { GLYPHS, NODE_CATALOG, ACCENT_PRESETS } from "./icons.js";
+import { state, nextId, snap, pushHistory, undoHistory, redoHistory, canUndo, canRedo } from "./state.js";
+import { GLYPHS, NODE_CATALOG, ACCENT_PRESETS, ICON_CHOICES } from "./icons.js";
 import {
   ROUTING_TYPES,
   LINE_STYLES,
@@ -10,7 +10,7 @@ import {
   getStrokeAttrs,
   ensureArrowMarker,
 } from "./connectors.js";
-import { generateCleanSvg, generateHtmlSnippet } from "./exporter.js";
+import { generateCleanSvg, generateHtmlSnippet, exportSvgToPng } from "./exporter.js";
 
 const stage = document.getElementById("canvasStage");
 const svg = document.getElementById("diagramSvg");
@@ -27,6 +27,32 @@ const inspectorContainer = document.getElementById("inspectorContainer");
 const panelLeft = document.getElementById("panelLeft");
 const panelRight = document.getElementById("panelRight");
 const toastEl = document.getElementById("toast");
+
+const btnUndo = document.getElementById("btnUndo");
+const btnRedo = document.getElementById("btnRedo");
+function updateUndoButtons() {
+  if (btnUndo) btnUndo.disabled = !canUndo();
+  if (btnRedo) btnRedo.disabled = !canRedo();
+}
+function commitChange() {
+  pushHistory();
+  updateUndoButtons();
+}
+
+function duplicateNode(node) {
+  if (!node) return;
+  const copy = {
+    ...node,
+    id: nextId(node.kind === "group" ? "grp" : "nd"),
+    x: snap(node.x + 20),
+    y: snap(node.y + 20),
+  };
+  state.nodes.push(copy);
+  commitChange();
+  selectItem("node", copy.id);
+  renderDiagram();
+  showToast("⧉ Componente duplicado");
+}
 
 function showToast(msg) {
   toastEl.textContent = msg;
@@ -143,6 +169,7 @@ function addNodeFromTemplate(tpl, x, y) {
     glyphColor: tpl.glyphColor || "#ffffff",
   };
   state.nodes.push(node);
+  commitChange();
   selectItem("node", node.id);
   renderDiagram();
 }
@@ -257,6 +284,7 @@ function renderDiagram() {
       <circle class="node-port" data-port="right" cx="${node.width}" cy="${node.height / 2}" r="5.5" />
       <circle class="node-port" data-port="bottom" cx="${node.width / 2}" cy="${node.height}" r="5.5" />
       <circle class="node-port" data-port="left" cx="0" cy="${node.height / 2}" r="5.5" />
+      <rect class="resize-handle" x="${node.width - 7}" y="${node.height - 7}" width="11" height="11" rx="2.5" />
     `;
 
     g.innerHTML = bodyHtml + portsHtml;
@@ -287,7 +315,35 @@ function attachNodeInteractions(el, node) {
   let offset = { x: 0, y: 0 };
 
   el.addEventListener("pointerdown", (e) => {
-    if (e.target.classList.contains("node-port") || e.button !== 0) return;
+    const resizeEl = el.querySelector(".resize-handle");
+  if (resizeEl) {
+    let resizing = false;
+    let startPt = { x: 0, y: 0 };
+    let startSize = { w: 0, h: 0 };
+    resizeEl.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      resizing = true;
+      startPt = screenToCanvas(e.clientX, e.clientY);
+      startSize = { w: node.width, h: node.height };
+      try { resizeEl.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    resizeEl.addEventListener("pointermove", (e) => {
+      if (!resizing) return;
+      const pt = screenToCanvas(e.clientX, e.clientY);
+      node.width = Math.max(90, snap(startSize.w + (pt.x - startPt.x)));
+      node.height = Math.max(60, snap(startSize.h + (pt.y - startPt.y)));
+      renderDiagram();
+    });
+    resizeEl.addEventListener("pointerup", (e) => {
+      if (!resizing) return;
+      resizing = false;
+      try { resizeEl.releasePointerCapture(e.pointerId); } catch (_) {}
+      commitChange();
+      renderInspector();
+    });
+  }
+
+  if (e.target.classList.contains("node-port") || e.target.classList.contains("resize-handle") || e.button !== 0) return;
     e.stopPropagation();
     selectItem("node", node.id);
     renderDiagram();
@@ -295,7 +351,7 @@ function attachNodeInteractions(el, node) {
     const pt = screenToCanvas(e.clientX, e.clientY);
     offset = { x: pt.x - node.x, y: pt.y - node.y };
     dragging = true;
-    el.setPointerCapture(e.pointerId);
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
   });
 
   el.addEventListener("pointermove", (e) => {
@@ -310,8 +366,57 @@ function attachNodeInteractions(el, node) {
   el.addEventListener("pointerup", (e) => {
     if (!dragging) return;
     dragging = false;
-    el.releasePointerCapture(e.pointerId);
+    try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+    commitChange();
     renderInspector();
+  });
+
+  // Soporte táctil nativo directo para iOS Safari / Android Chrome (arrastrar nodo con 1 dedo)
+  el.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (e.target.classList.contains("node-port")) return;
+    e.stopPropagation();
+    e.preventDefault();
+    selectItem("node", node.id);
+    if (e.target.classList.contains("resize-handle")) {
+      const pt = screenToCanvas(t.clientX, t.clientY);
+      el._touchResize = { sx: pt.x, sy: pt.y, w: node.width, h: node.height };
+      return;
+    }
+    const pt = screenToCanvas(t.clientX, t.clientY);
+    el._touchDrag = { ox: pt.x - node.x, oy: pt.y - node.y };
+  }, { passive: false });
+
+  el.addEventListener("touchmove", (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (el._touchResize) {
+      e.stopPropagation();
+      e.preventDefault();
+      const pt = screenToCanvas(t.clientX, t.clientY);
+      node.width = Math.max(90, snap(el._touchResize.w + (pt.x - el._touchResize.sx)));
+      node.height = Math.max(60, snap(el._touchResize.h + (pt.y - el._touchResize.sy)));
+      renderDiagram();
+      return;
+    }
+    if (el._touchDrag) {
+      e.stopPropagation();
+      e.preventDefault();
+      const pt = screenToCanvas(t.clientX, t.clientY);
+      node.x = snap(pt.x - el._touchDrag.ox);
+      node.y = snap(pt.y - el._touchDrag.oy);
+      renderDiagram();
+    }
+  }, { passive: false });
+
+  el.addEventListener("touchend", () => {
+    if (el._touchDrag || el._touchResize) {
+      el._touchDrag = null;
+      el._touchResize = null;
+      commitChange();
+      renderInspector();
+    }
   });
 }
 
@@ -328,7 +433,75 @@ svg.addEventListener("pointermove", (e) => {
   if (isPanning) {
     state.viewport.x = e.clientX - panStart.x;
     state.viewport.y = e.clientY - panStart.y;
+    svg.addEventListener("touchstart", (e) => {
+  if (e.target.closest(".diag-node") || e.target.closest(".diag-edge")) return;
+  if (e.touches.length === 1) {
+    const t = e.touches[0];
+    svg._touchPan = { sx: t.clientX - state.viewport.x, sy: t.clientY - state.viewport.y };
+  } else if (e.touches.length === 2) {
+    svg._touchPan = null;
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    svg._pinch = { dist: Math.hypot(dx, dy), scale: state.viewport.scale };
+  }
+}, { passive: false });
+
+svg.addEventListener("touchmove", (e) => {
+  if (e.touches.length === 1 && svg._touchPan) {
+    e.preventDefault();
+    const t = e.touches[0];
+    state.viewport.x = t.clientX - svg._touchPan.sx;
+    state.viewport.y = t.clientY - svg._touchPan.sy;
+    const composeModal = document.getElementById("composeModal");
+const composeTextarea = document.getElementById("composeTextarea");
+document.getElementById("btnImportCompose")?.addEventListener("click", () => {
+  composeModal?.classList.remove("hidden");
+});
+document.getElementById("btnCloseCompose")?.addEventListener("click", () => {
+  composeModal?.classList.add("hidden");
+});
+document.getElementById("composeFileInput")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  composeTextarea.value = await file.text();
+});
+document.getElementById("btnRunComposeImport")?.addEventListener("click", async () => {
+  const yamlText = (composeTextarea?.value || "").trim();
+  if (!yamlText) { showToast("Pega primero un docker-compose.yml"); return; }
+  try {
+    const res = await fetch("/api/import/compose", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ yaml: yamlText, title: document.getElementById("docTitle")?.value || "Docker Compose" }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Error al parsear YAML");
+    loadDiagramData(data);
+    composeModal?.classList.add("hidden");
+    showToast(`✓ ${data.nodes.length} servicios importados`);
+  } catch (err) {
+    showToast(err.message || "YAML inválido");
+  }
+});
+
+applyViewport();
+  } else if (e.touches.length === 2 && svg._pinch) {
+    e.preventDefault();
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.hypot(dx, dy);
+    const nextScale = Math.min(2.4, Math.max(0.35, svg._pinch.scale * (dist / svg._pinch.dist)));
+    state.viewport.scale = Number(nextScale.toFixed(2));
     applyViewport();
+  }
+}, { passive: false });
+
+svg.addEventListener("touchend", () => {
+  svg._touchPan = null;
+  svg._pinch = null;
+});
+
+applyViewport();
   }
 });
 
@@ -372,6 +545,7 @@ svg.addEventListener("pointerup", (e) => {
         animated: false,
       };
       state.edges.push(newEdge);
+      commitChange();
       selectItem("edge", newEdge.id);
     }
 
@@ -436,6 +610,12 @@ function renderInspector() {
         <label>Subtítulo / Tecnología</label>
         <input type="text" id="propSubtitle" value="${escapeHtml(node.subtitle)}" />
       </div>
+      <div class="prop-group">
+        <label>Logo de tecnología</label>
+        <select id="propIcon">
+          ${ICON_CHOICES.map((ic) => `<option value="${ic.id}" ${node.icon === ic.id ? "selected" : ""}>${escapeHtml(ic.label)}</option>`).join("")}
+        </select>
+      </div>
       ${connectQuickHtml}
       <div class="prop-group">
         <label>Color de acento</label>
@@ -451,7 +631,10 @@ function renderInspector() {
           <input type="number" id="propHeight" min="60" max="700" step="10" value="${node.height}" />
         </div>
       </div>
-      <button type="button" id="btnDeleteNode" class="btn-danger">Eliminar componente</button>
+      <div class="btn-row-actions">
+        <button type="button" id="btnDuplicateNode" class="btn-ghost">⧉ Duplicar</button>
+        <button type="button" id="btnDeleteNode" class="btn-danger">Eliminar</button>
+      </div>
     `;
 
     document.getElementById("propTitle").addEventListener("input", (e) => {
@@ -460,6 +643,11 @@ function renderInspector() {
     });
     document.getElementById("propSubtitle").addEventListener("input", (e) => {
       node.subtitle = e.target.value;
+      renderDiagram();
+    });
+    document.getElementById("propIcon").addEventListener("change", (e) => {
+      node.icon = e.target.value;
+      commitChange();
       renderDiagram();
     });
     document.getElementById("propWidth").addEventListener("input", (e) => {
@@ -500,6 +688,7 @@ function renderInspector() {
       selectItem("edge", newEdge.id);
       renderDiagram();
     });
+    document.getElementById("btnDuplicateNode").addEventListener("click", () => duplicateNode(node));
     document.getElementById("btnDeleteNode").addEventListener("click", () => {
       state.nodes = state.nodes.filter((n) => n.id !== node.id);
       state.edges = state.edges.filter((ed) => ed.source !== node.id && ed.target !== node.id);
@@ -699,6 +888,27 @@ function triggerDownload(filename, content, mime) {
   URL.revokeObjectURL(url);
 }
 
+document.getElementById("btnDownloadPng").addEventListener("click", async () => {
+  const scale = Number(document.getElementById("pngScaleSelect").value) || 2;
+  try {
+    showToast(`Generando PNG ${scale}x...`);
+    const blob = await exportSvgToPng(state, {
+      theme: state.theme,
+      transparentBg: expTransparent.checked,
+      scale,
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `arquitectura_${scale}x.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`✓ Descargado arquitectura_${scale}x.png`);
+  } catch (err) {
+    showToast("Error al exportar PNG");
+  }
+});
+
 document.getElementById("btnDownloadSvg").addEventListener("click", () => {
   const svgOnly = generateCleanSvg(state, {
     theme: state.theme,
@@ -734,6 +944,7 @@ function loadDocumentObject(doc) {
   state.selectedType = null;
   state.viewport = { x: 20, y: 20, scale: 1 };
   applyViewport();
+  commitChange();
   renderDiagram();
   renderInspector();
   openModal.classList.add("hidden");
@@ -807,13 +1018,13 @@ document.getElementById("btnLoadSampleMedallion").addEventListener("click", () =
       { id: "g1", kind: "group", icon: "stage", title: "DATOS", subtitle: "Fuente externa", x: 40, y: 140, width: 180, height: 150, accent: "#64748b" },
       { id: "g2", kind: "group", icon: "stage", title: "LAKEHOUSE S3", subtitle: "Capas Medallion", x: 260, y: 140, width: 520, height: 150, accent: "#3b82f6" },
       { id: "g3", kind: "group", icon: "stage", title: "SERVICIO", subtitle: "Consumo Web", x: 820, y: 140, width: 340, height: 150, accent: "#10b981" },
-      { id: "n1", kind: "node", icon: "cloud", title: "Open-Meteo", subtitle: "API REST", x: 60, y: 180, width: 140, height: 94, accent: "#38bdf8", glyphColor: "#ffffff" },
-      { id: "n2", kind: "node", icon: "table", title: "bronze", subtitle: "JSON crudo", x: 280, y: 180, width: 140, height: 94, accent: "#b45309", glyphColor: "#ffffff" },
-      { id: "n3", kind: "node", icon: "table", title: "silver", subtitle: "Parquet limpio", x: 450, y: 180, width: 140, height: 94, accent: "#94a3b8", glyphColor: "#0f172a" },
-      { id: "n4", kind: "node", icon: "table", title: "gold", subtitle: "dbt + 10 tests", x: 620, y: 180, width: 140, height: 94, accent: "#eab308", glyphColor: "#422006" },
-      { id: "n5", kind: "node", icon: "api", title: "FastAPI", subtitle: "API REST lectura", x: 840, y: 180, width: 140, height: 94, accent: "#0d9488", glyphColor: "#ffffff" },
-      { id: "n6", kind: "node", icon: "chart", title: "Django + ECharts", subtitle: "Dashboard Web", x: 1000, y: 180, width: 140, height: 94, accent: "#10b981", glyphColor: "#ffffff" },
-      { id: "n7", kind: "node", icon: "dag", title: "Dagster", subtitle: "Orquestación horaria", x: 450, y: 20, width: 140, height: 94, accent: "#6366f1", glyphColor: "#ffffff" },
+      { id: "n1", kind: "node", icon: "api", title: "Open-Meteo", subtitle: "API REST", x: 60, y: 180, width: 140, height: 94, accent: "#38bdf8", glyphColor: "#ffffff" },
+      { id: "n2", kind: "node", icon: "bronze", title: "bronze", subtitle: "JSON crudo", x: 280, y: 180, width: 140, height: 94, accent: "#b45309", glyphColor: "#ffffff" },
+      { id: "n3", kind: "node", icon: "silver", title: "silver", subtitle: "Parquet limpio", x: 450, y: 180, width: 140, height: 94, accent: "#94a3b8", glyphColor: "#0f172a" },
+      { id: "n4", kind: "node", icon: "gold", title: "gold", subtitle: "dbt + 10 tests", x: 620, y: 180, width: 140, height: 94, accent: "#eab308", glyphColor: "#422006" },
+      { id: "n5", kind: "node", icon: "fastapi", title: "FastAPI", subtitle: "API REST lectura", x: 840, y: 180, width: 140, height: 94, accent: "#0d9488", glyphColor: "#ffffff" },
+      { id: "n6", kind: "node", icon: "django", title: "Django + ECharts", subtitle: "Dashboard Web", x: 1000, y: 180, width: 140, height: 94, accent: "#10b981", glyphColor: "#ffffff" },
+      { id: "n7", kind: "node", icon: "dagster", title: "Dagster", subtitle: "Orquestación horaria", x: 450, y: 20, width: 140, height: 94, accent: "#6366f1", glyphColor: "#ffffff" },
     ],
     edges: [
       { id: "e1", source: "n1", target: "n2", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "ingesta", animated: true },
@@ -835,11 +1046,11 @@ document.getElementById("btnLoadSampleInfra").addEventListener("click", () => {
     theme: state.theme,
     nodes: [
       { id: "u1", kind: "node", icon: "user", title: "Usuario", subtitle: "Navegador HTTPS", x: 40, y: 140, width: 130, height: 94, accent: "#6366f1", glyphColor: "#ffffff" },
-      { id: "p1", kind: "node", icon: "proxy", title: "Reverse Proxy", subtitle: "Traefik / Nginx", x: 240, y: 140, width: 140, height: 94, accent: "#10b981", glyphColor: "#ffffff" },
-      { id: "b1", kind: "node", icon: "server", title: "Django / FastAPI", subtitle: "App Principal", x: 460, y: 140, width: 150, height: 94, accent: "#0d9488", glyphColor: "#ffffff" },
-      { id: "d1", kind: "node", icon: "db", title: "PostgreSQL", subtitle: "Base transaccional", x: 700, y: 40, width: 140, height: 94, accent: "#3b82f6", glyphColor: "#ffffff" },
-      { id: "d2", kind: "node", icon: "bolt", title: "Redis", subtitle: "Caché / Sesiones", x: 700, y: 150, width: 140, height: 94, accent: "#dc2626", glyphColor: "#ffffff" },
-      { id: "d3", kind: "node", icon: "sparkle", title: "Ollama LLM", subtitle: "Inferencia GPU", x: 700, y: 260, width: 140, height: 94, accent: "#ec4899", glyphColor: "#ffffff" },
+      { id: "p1", kind: "node", icon: "traefik", title: "Reverse Proxy", subtitle: "Traefik / Nginx", x: 240, y: 140, width: 140, height: 94, accent: "#10b981", glyphColor: "#ffffff" },
+      { id: "b1", kind: "node", icon: "fastapi", title: "Django / FastAPI", subtitle: "App Principal", x: 460, y: 140, width: 150, height: 94, accent: "#0d9488", glyphColor: "#ffffff" },
+      { id: "d1", kind: "node", icon: "postgres", title: "PostgreSQL", subtitle: "Base transaccional", x: 700, y: 40, width: 140, height: 94, accent: "#3b82f6", glyphColor: "#ffffff" },
+      { id: "d2", kind: "node", icon: "redis", title: "Redis", subtitle: "Caché / Sesiones", x: 700, y: 150, width: 140, height: 94, accent: "#dc2626", glyphColor: "#ffffff" },
+      { id: "d3", kind: "node", icon: "ollama", title: "Ollama LLM", subtitle: "Inferencia GPU", x: 700, y: 260, width: 140, height: 94, accent: "#ec4899", glyphColor: "#ffffff" },
     ],
     edges: [
       { id: "ie1", source: "u1", target: "p1", source_port: "right", target_port: "left", routing: "orthogonal", line_style: "solid", arrow_start: "none", arrow_end: "triangle", label: "HTTPS" },
@@ -928,7 +1139,79 @@ document.querySelectorAll(".panel-close").forEach((btn) => {
   });
 });
 
+function performUndo() {
+  if (!undoHistory()) return;
+  document.getElementById("docTitle").value = state.title;
+  renderDiagram();
+  renderInspector();
+  updateUndoButtons();
+  showToast("↶ Deshacer");
+}
+function performRedo() {
+  if (!redoHistory()) return;
+  document.getElementById("docTitle").value = state.title;
+  renderDiagram();
+  renderInspector();
+  updateUndoButtons();
+  showToast("↷ Rehacer");
+}
+btnUndo?.addEventListener("click", performUndo);
+btnRedo?.addEventListener("click", performRedo);
+
+document.getElementById("btnAlignRow")?.addEventListener("click", () => {
+  const items = state.nodes.filter((n) => n.kind !== "group");
+  if (items.length < 2) return;
+  const ref = state.selectedType === "node"
+    ? items.find((n) => n.id === state.selectedId) || items[0]
+    : items[0];
+  for (const n of items) n.y = snap(ref.y);
+  commitChange();
+  renderDiagram();
+  showToast("═ Nodos alineados en fila");
+});
+
+document.getElementById("btnAlignCol")?.addEventListener("click", () => {
+  const items = state.nodes.filter((n) => n.kind !== "group");
+  if (items.length < 2) return;
+  const ref = state.selectedType === "node"
+    ? items.find((n) => n.id === state.selectedId) || items[0]
+    : items[0];
+  for (const n of items) n.x = snap(ref.x);
+  commitChange();
+  renderDiagram();
+  showToast("║ Nodos alineados en columna");
+});
+
+document.getElementById("btnDistributeH")?.addEventListener("click", () => {
+  const items = [...state.nodes.filter((n) => n.kind !== "group")].sort((a, b) => a.x - b.x);
+  if (items.length < 3) return;
+  const minX = items[0].x;
+  const maxX = items[items.length - 1].x;
+  const step = (maxX - minX) / (items.length - 1);
+  items.forEach((n, i) => { n.x = snap(minX + step * i); });
+  commitChange();
+  renderDiagram();
+  showToast("⫼ Nodos distribuidos equitativamente");
+});
+
 document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+    e.preventDefault();
+    if (state.selectedType === "node" && state.selectedId) {
+      duplicateNode(state.nodes.find((n) => n.id === state.selectedId));
+    }
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+    e.preventDefault();
+    performUndo();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+    e.preventDefault();
+    performRedo();
+    return;
+  }
   if ((e.key === "Delete" || e.key === "Backspace") && document.activeElement.tagName !== "INPUT") {
     if (state.selectedType === "node" && state.selectedId) {
       state.nodes = state.nodes.filter((n) => n.id !== state.selectedId);
@@ -947,6 +1230,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+commitChange();
 renderPalette();
 renderDiagram();
 renderInspector();

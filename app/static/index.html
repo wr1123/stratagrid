@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Arch Diagram Studio</title>
-  <link rel="stylesheet" href="/static/css/studio.css" />
+  <link rel="stylesheet" href="/static/css/studio.css?v=12" />
 </head>
 <body>
   <header class="topbar">
@@ -20,6 +20,9 @@
     </div>
 
     <div class="toolbar-actions">
+      <button type="button" id="btnUndo" class="btn-ghost" title="Deshacer (Ctrl+Z)" disabled>↶</button>
+      <button type="button" id="btnRedo" class="btn-ghost" title="Rehacer (Ctrl+Y)" disabled>↷</button>
+      <button type="button" id="btnImportCompose" class="btn-ghost" title="Generar diagrama desde docker-compose.yml">📄 Compose</button>
       <button type="button" id="btnTemplates" class="btn-ghost" title="Cargar plantilla o diagrama guardado">
         📂 Abrir
       </button>
@@ -81,6 +84,12 @@
         </g>
       </svg>
 
+      <div class="align-hud" title="Organizar nodos del lienzo">
+        <button type="button" id="btnAlignRow" title="Alinear todos los nodos en fila horizontal">═ Fila</button>
+        <button type="button" id="btnAlignCol" title="Alinear todos los nodos en columna vertical">║ Col</button>
+        <button type="button" id="btnDistributeH" title="Distribuir espacio horizontalmente">⫼ Distribuir</button>
+      </div>
+
       <div class="zoom-hud">
         <button type="button" id="btnZoomOut" title="Alejar">−</button>
         <span id="zoomLabel">100%</span>
@@ -119,6 +128,12 @@
       <textarea id="exportCodeArea" class="code-output" readonly spellcheck="false"></textarea>
       <div class="modal-actions">
         <button type="button" id="btnDownloadJson" class="btn-ghost">⬇ Respaldo .json</button>
+        <select id="pngScaleSelect" class="btn-ghost" title="Resolución PNG">
+          <option value="1">PNG 1x</option>
+          <option value="2" selected>PNG 2x (Retina)</option>
+          <option value="3">PNG 3x (Ultra HD)</option>
+        </select>
+        <button type="button" id="btnDownloadPng" class="btn-ghost">⬇ Descargar .png</button>
         <button type="button" id="btnDownloadSvg" class="btn-ghost">⬇ Descargar .svg</button>
         <button type="button" id="btnCopyCode" class="btn-primary">📋 Copiar código</button>
       </div>
@@ -154,6 +169,24 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="/static/js/canvas.js"></script>
+<script type="module" src="/static/js/canvas.js?v=12"></script>
+  <!-- Modal Importar Docker Compose -->
+  <div id="composeModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Importar desde docker-compose.yml</h3>
+        <button type="button" id="btnCloseCompose" class="btn-icon">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-hint">Pega el contenido de tu <code>docker-compose.yml</code> o selecciona el archivo para detectar servicios, tecnologías y dependencias automáticamente.</p>
+        <textarea id="composeTextarea" class="code-box" spellcheck="false" placeholder="services:&#10;  postgres:&#10;    image: postgres:16&#10;  api:&#10;    build: .&#10;    ports:&#10;      - '8000:8000'&#10;    depends_on:&#10;      - postgres"></textarea>
+      </div>
+      <div class="modal-foot">
+        <label class="btn-ghost file-btn">📁 Subir .yml <input type="file" id="composeFileInput" accept=".yml,.yaml,text/yaml" hidden /></label>
+        <button type="button" id="btnRunComposeImport" class="btn-primary">⚡ Generar diagrama</button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>
