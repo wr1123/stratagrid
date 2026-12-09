@@ -32,7 +32,7 @@ Editor visual web de diagramas de arquitectura de software, infraestructura y pi
 ## Despliegue rápido con Docker
 
 ```bash
-git clone https://github.com/<tu-usuario>/arch-diagram-studio.git
+git clone https://github.com/wr1123/arch-diagram-studio.git
 cd arch-diagram-studio
 docker compose up -d --build
 ```
