@@ -3,79 +3,157 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StrataGrid · Iniciar sesión</title>
+<title>StrataGrid · Acceso</title>
 <link rel="icon" href="/favicon.svg">
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-         background: #0f1117; color: #e6e8ee; font: 15px system-ui, sans-serif; }
-  form, .box { width: min(360px, 92vw); background: #181b24; border: 1px solid #2a2f3d;
-         border-radius: 12px; padding: 28px; display: grid; gap: 14px; }
-  h1 { margin: 0 0 4px; font-size: 20px; }
+         background: #0f1117; color: #e6e8ee; font: 15px system-ui, sans-serif; padding: 16px; }
+  .card { width: min(390px, 94vw); background: #181b24; border: 1px solid #2a2f3d;
+          border-radius: 14px; padding: 26px; display: grid; gap: 16px;
+          box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+  h1 { margin: 0; font-size: 21px; }
+  .sub { margin: -10px 0 0; font-size: 13px; color: #8c96ab; line-height: 1.4; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #0f1117;
+          padding: 4px; border-radius: 10px; border: 1px solid #252a38; }
+  .tabs button { padding: 8px 10px; border: 0; border-radius: 7px; background: transparent;
+                 color: #9aa3b5; font-size: 14px; cursor: pointer; font-weight: 500; }
+  .tabs button.on { background: #26314a; color: #fff; }
+  form { display: grid; gap: 13px; }
   label { display: grid; gap: 6px; font-size: 13px; color: #9aa3b5; }
-  input { padding: 10px 12px; border-radius: 8px; border: 1px solid #2a2f3d;
-          background: #0f1117; color: inherit; font-size: 15px; }
+  .pw-wrap { position: relative; display: flex; align-items: center; }
+  .pw-wrap input { padding-right: 40px; }
+  .eye { position: absolute; right: 6px; background: transparent; border: 0; color: #8c96ab;
+         cursor: pointer; padding: 4px 6px; font-size: 15px; border-radius: 6px; }
+  .eye:hover { color: #e6e8ee; background: #222736; }
+  input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #2a2f3d;
+          background: #0f1117; color: inherit; font-size: 16px; }
   input:focus { outline: 2px solid #4f7cff; border-color: transparent; }
-  button { padding: 10px; border: 0; border-radius: 8px; background: #4f7cff;
-           color: #fff; font-size: 15px; cursor: pointer; }
-  button:disabled { opacity: .6; cursor: wait; }
+  button.primary { padding: 11px; border: 0; border-radius: 8px; background: #4f7cff;
+                   color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button.primary:hover { background: #3f6cf0; }
+  button.primary:disabled { opacity: .6; cursor: wait; }
   .err { color: #ff6b6b; font-size: 13px; min-height: 1.2em; }
-  label.chk { display: flex; align-items: center; gap: 8px; }
+  .hint { color: #7f899e; font-size: 12px; line-height: 1.4; }
+  label.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   label.chk input { width: auto; padding: 0; }
-  a { color: #7ea1ff; }
+  a { color: #7ea1ff; text-decoration: none; }
+  a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script>
 const app = document.getElementById("app");
+const EYE = '<button type="button" class="eye" aria-label="Mostrar contraseña">👁</button>';
 
-function showLogin() {
+function wireEyes() {
+  app.querySelectorAll(".eye").forEach((btn) => {
+    btn.onclick = () => {
+      const inp = btn.previousElementSibling;
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      btn.textContent = show ? "🙈" : "👁";
+    };
+  });
+}
+
+async function post(url, data) {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  const d = await r.json().catch(() => ({}));
+  return { ok: r.ok, detail: typeof d.detail === "string" ? d.detail : "" };
+}
+
+function showAuth(allowSignup, mode) {
+  const isReg = allowSignup && mode === "register";
   app.innerHTML = `
-    <form id="f">
+    <div class="card">
       <h1>StrataGrid</h1>
-      <label>Usuario <input name="u" autocomplete="username" required autofocus></label>
-      <label>Contraseña <input name="p" type="password" autocomplete="current-password" required></label>
-      <label class="chk"><input type="checkbox" name="r"> Mantener sesión iniciada</label>
-      <div class="err" id="err"></div>
-      <button>Entrar</button>
-    </form>`;
-  document.getElementById("f").addEventListener("submit", async (e) => {
+      <p class="sub">${isReg ? "Crea tu cuenta para diseñar y guardar tus diagramas" : "Inicia sesión para continuar"}</p>
+      ${allowSignup ? `<div class="tabs">
+        <button type="button" id="tLogin" class="${isReg ? "" : "on"}">Iniciar sesión</button>
+        <button type="button" id="tReg" class="${isReg ? "on" : ""}">Crear cuenta</button>
+      </div>` : ""}
+      ${isReg ? `<form id="fReg">
+        <label>Usuario <input name="u" autocomplete="username" placeholder="ej. ana.gomez" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]{3,32}" required></label>
+        <label>Nombre visible (opcional) <input name="n" autocomplete="name" placeholder="ej. Ana Gómez" maxlength="80"></label>
+        <label>Contraseña (mínimo 8 caracteres) <span class="pw-wrap"><input name="p" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>${EYE}</span></label>
+        <label>Confirmar contraseña <span class="pw-wrap"><input name="p2" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>${EYE}</span></label>
+        <div class="hint">Las cuentas nuevas son <b>editor</b>: tienen su propio espacio privado para guardar diagramas.</div>
+        <div class="err" id="err"></div>
+        <button class="primary" type="submit">Crear cuenta</button>
+      </form>` : `<form id="fLogin">
+        <label>Usuario <input name="u" autocomplete="username" required></label>
+        <label>Contraseña <span class="pw-wrap"><input name="p" type="password" autocomplete="current-password" required>${EYE}</span></label>
+        <label class="chk"><input type="checkbox" name="r"> Mantener sesión iniciada</label>
+        <div class="err" id="err"></div>
+        <button class="primary" type="submit">Entrar</button>
+      </form>`}
+    </div>`;
+
+  wireEyes();
+  const first = app.querySelector("input");
+  if (first) first.focus();
+  if (allowSignup) {
+    document.getElementById("tLogin").onclick = () => showAuth(true, "login");
+    document.getElementById("tReg").onclick = () => showAuth(true, "register");
+  }
+
+  const fLogin = document.getElementById("fLogin");
+  if (fLogin) fLogin.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const btn = e.target.querySelector("button"), err = document.getElementById("err");
+    const btn = e.target.querySelector("button.primary"), err = document.getElementById("err");
     btn.disabled = true; err.textContent = "";
     try {
-      const r = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({username: e.target.u.value, password: e.target.p.value, remember: e.target.r.checked}),
-      });
+      const r = await post("/api/auth/login", {
+        username: e.target.u.value, password: e.target.p.value, remember: e.target.r.checked });
       if (r.ok) { location.href = "/"; return; }
-      const d = await r.json().catch(() => ({}));
-      err.textContent = d.detail || "Error al iniciar sesión";
-    } catch { err.textContent = "No se pudo conectar"; }
+      err.textContent = r.detail || "Error al iniciar sesión";
+    } catch (_) { err.textContent = "No se pudo conectar"; }
+    btn.disabled = false;
+  });
+
+  const fReg = document.getElementById("fReg");
+  if (fReg) fReg.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button.primary"), err = document.getElementById("err");
+    err.textContent = "";
+    if (e.target.p.value !== e.target.p2.value) { err.textContent = "Las contraseñas no coinciden"; return; }
+    btn.disabled = true;
+    try {
+      const r = await post("/api/auth/register", {
+        username: e.target.u.value.trim(), display_name: e.target.n.value.trim(), password: e.target.p.value });
+      if (r.ok) { location.href = "/"; return; }
+      err.textContent = r.detail || "No se pudo crear la cuenta";
+    } catch (_) { err.textContent = "No se pudo conectar"; }
     btn.disabled = false;
   });
 }
 
 function showSession(user) {
-  app.innerHTML = `
-    <div class="box">
-      <h1>Hola, ${user.display_name || user.username}</h1>
-      <div>Rol: ${user.role}</div>
-      <a href="/">Ir al editor</a>
-      <button id="out">Cerrar sesión</button>
-    </div>`;
+  app.innerHTML = `<div class="card">
+    <h1 id="hi"></h1>
+    <div class="sub">Rol: <b id="rl"></b></div>
+    <a href="/">Ir al editor →</a>
+    <button class="primary" id="out">Cerrar sesión</button>
+  </div>`;
+  document.getElementById("hi").textContent = "Hola, " + (user.display_name || user.username);
+  document.getElementById("rl").textContent = user.role;
   document.getElementById("out").onclick = async () => {
-    await fetch("/api/auth/logout", {method: "POST"});
+    await fetch("/api/auth/logout", { method: "POST" });
     location.reload();
   };
 }
 
-fetch("/api/auth/status").then(r => r.json())
-  .then(s => s.authenticated ? showSession(s.user) : showLogin())
-  .catch(showLogin);
+fetch("/api/auth/status")
+  .then((r) => r.json())
+  .then((s) => (s.authenticated ? showSession(s.user) : showAuth(s.allow_signup === true, "login")))
+  .catch(() => showAuth(false, "login"));
 </script>
 </body>
 </html>

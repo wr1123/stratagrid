@@ -29,9 +29,12 @@ def _flag(name: str) -> bool:
 
 AUTH_REQUIRED = _flag("AUTH_REQUIRED")
 COOKIE_SECURE = _flag("COOKIE_SECURE")  # actívalo si sirves por HTTPS
+ALLOW_PUBLIC_SIGNUP = os.getenv("ALLOW_PUBLIC_SIGNUP", "1").strip().lower() in {"1", "true", "yes", "on"}
+SIGNUP_ROLE = os.getenv("SIGNUP_ROLE", "editor").strip().lower()
 
 DEFAULT_ROLES = [
     ("admin", "Acceso total", ["*"]),
+    ("editor", "Crea y guarda sus propios diagramas", ["diagrams:read", "diagrams:write"]),
     ("viewer", "Solo lectura", ["diagrams:read"]),
 ]
 
@@ -203,6 +206,7 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 @router.get("/status")
 def status(user: Optional[User] = Depends(get_current_user)):
     return {"auth_required": AUTH_REQUIRED, "authenticated": user is not None,
+            "allow_signup": ALLOW_PUBLIC_SIGNUP,
             "user": _public(user) if user else None}
 
 
@@ -237,6 +241,103 @@ def _perms(role: Role) -> list:
 
 def _is_admin(user: User) -> bool:
     return "*" in _perms(user.role)
+
+
+class RegisterBody(BaseModel):
+    username: str
+    password: str
+    display_name: str = ""
+
+
+class ChangePasswordBody(BaseModel):
+    current_password: str
+    new_password: str
+
+
+def _get_signup_role(db: Session) -> Role:
+    target = SIGNUP_ROLE if SIGNUP_ROLE and SIGNUP_ROLE != "admin" else "editor"
+    role = db.scalar(select(Role).where(Role.name == target))
+    if not role:
+        role = Role(
+            name="editor",
+            description="Crea y guarda sus propios diagramas",
+            permissions=json.dumps(["diagrams:read", "diagrams:write"]),
+            is_system=True,
+        )
+        db.add(role)
+        db.flush()
+    if role.name == "admin" or "*" in _perms(role):
+        raise HTTPException(500, "Configuración de rol de registro inválida")
+    return role
+
+
+@router.post("/register", status_code=201)
+def register(body: RegisterBody, request: Request, response: Response,
+             db: Session = Depends(get_db)):
+    if not ALLOW_PUBLIC_SIGNUP:
+        raise HTTPException(403, "El registro público está deshabilitado")
+    ip = request.client.host if request.client else "?"
+    tkey = f"reg|{ip}"
+    _throttle(tkey)
+
+    uname = body.username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9._-]{3,32}", uname):
+        raise HTTPException(400, "Usuario inválido (3–32 caracteres: letras, números, . _ -)")
+    if len(body.password) < MIN_PASSWORD:
+        raise HTTPException(400, f"La contraseña debe tener al menos {MIN_PASSWORD} caracteres")
+
+    exists = db.scalar(select(User).where(func.lower(User.username) == uname.lower()))
+    if exists:
+        _throttle(tkey, add=True)
+        raise HTTPException(409, "Ese usuario ya existe")
+
+    role = _get_signup_role(db)
+    user = User(
+        username=uname,
+        display_name=body.display_name.strip()[:80],
+        password_hash=hash_password(body.password),
+        role=role,
+        is_active=True,
+    )
+    db.add(user)
+    db.flush()
+
+    db.execute(delete(UserSession).where(UserSession.expires_at < _now()))
+    token = secrets.token_urlsafe(48)
+    db.add(UserSession(token=_token_hash(token), user_id=user.id,
+                       expires_at=_now() + timedelta(hours=SESSION_HOURS)))
+    db.commit()
+    db.refresh(user)
+    _throttle(tkey, add=True)
+
+    response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
+                        secure=COOKIE_SECURE, path="/")
+    return {"user": _public(user)}
+
+
+@router.post("/change-password")
+def change_password(body: ChangePasswordBody, response: Response,
+                    user: Optional[User] = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    if not user:
+        raise HTTPException(401, "Debes iniciar sesión")
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(400, "La contraseña actual es incorrecta")
+    if len(body.new_password) < MIN_PASSWORD:
+        raise HTTPException(400, f"La nueva contraseña debe tener al menos {MIN_PASSWORD} caracteres")
+    if body.new_password == body.current_password:
+        raise HTTPException(400, "La nueva contraseña debe ser diferente a la actual")
+
+    db_user = db.get(User, user.id)
+    db_user.password_hash = hash_password(body.new_password)
+    db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    token = secrets.token_urlsafe(48)
+    db.add(UserSession(token=_token_hash(token), user_id=user.id,
+                       expires_at=_now() + timedelta(hours=SESSION_HOURS)))
+    db.commit()
+    response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
+                        secure=COOKIE_SECURE, path="/")
+    return {"ok": True}
 
 
 def _require_admin(user: Optional[User] = Depends(get_current_user)) -> User:

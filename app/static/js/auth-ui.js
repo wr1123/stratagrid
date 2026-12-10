@@ -82,6 +82,21 @@
         b.onclick = openAdminPanel;
         box.appendChild(b);
       }
+      const pwBtn = document.createElement("button");
+      pwBtn.type = "button"; pwBtn.className = "btn-ghost"; pwBtn.textContent = "🔑 Clave";
+      pwBtn.title = "Cambiar mi contraseña";
+      pwBtn.onclick = () => openPasswordModal({
+        title: "Cambiar mi contraseña",
+        subtitle: "Tu sesión actual se renovará y las demás sesiones se cerrarán.",
+        requireCurrent: true,
+        onSubmit: async ({ currentPassword, newPassword }) => {
+          await api("/api/auth/change-password", {
+            method: "POST",
+            body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+          });
+        },
+      });
+      box.appendChild(pwBtn);
       const out = document.createElement("button");
       out.type = "button"; out.className = "btn-ghost"; out.textContent = "Salir";
       out.onclick = async () => { await fetch("/api/auth/logout", { method: "POST" }); location.reload(); };
@@ -152,8 +167,16 @@
         tr.querySelector(".role").onchange = (e) => patch({ role_name: e.target.value }, "Rol actualizado");
         tr.querySelector(".act").onchange = (e) => patch({ is_active: e.target.checked }, "Estado actualizado");
         tr.querySelector(".pw").onclick = () => {
-          const p = window.prompt("Nueva contraseña (mínimo 8 caracteres):");
-          if (p) patch({ password: p }, "Contraseña cambiada (sus sesiones se cerraron)");
+          const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
+          openPasswordModal({
+            title: "Cambiar clave" + (uname ? " · " + uname : ""),
+            subtitle: "Al guardar se cerrarán las sesiones activas de este usuario.",
+            onSubmit: async ({ newPassword }) => {
+              await api("/api/auth/admin/users/" + id, { method: "PATCH", body: JSON.stringify({ password: newPassword }) });
+              await render();
+              say("Contraseña cambiada (sus sesiones se cerraron)", true);
+            },
+          });
         };
       });
       body.querySelector("#nc").onclick = async () => {
@@ -186,6 +209,116 @@
       };
     }
     render();
+  }
+
+  
+  function openPasswordModal({ title, subtitle = "", requireCurrent = false, onSubmit }) {
+    if (!document.getElementById("sgx-pw-css")) {
+      const st = document.createElement("style");
+      st.id = "sgx-pw-css";
+      st.textContent = `
+        .sgx-pw-ov{position:fixed;inset:0;background:rgba(4,7,15,.76);backdrop-filter:blur(4px);z-index:10050;display:grid;place-items:center;padding:16px}
+        .sgx-pw-card{width:min(410px,94vw);background:#181b24;color:#e6e8ee;border:1px solid #2a2f3d;border-radius:14px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.55);font:14px system-ui,sans-serif;display:grid;gap:14px}
+        .sgx-pw-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+        .sgx-pw-head h3{margin:0;font-size:17px}
+        .sgx-pw-sub{margin:-8px 0 0;font-size:12.5px;color:#9aa3b5;line-height:1.4}
+        .sgx-pw-form{display:grid;gap:12px}
+        .sgx-pw-form label{display:grid;gap:6px;font-size:12.5px;color:#9aa3b5}
+        .sgx-pw-wrap{position:relative;display:flex;align-items:center}
+        .sgx-pw-wrap input{width:100%;padding:9px 38px 9px 11px;border-radius:8px;border:1px solid #2a2f3d;background:#0f1117;color:#e6e8ee;font:14px system-ui,sans-serif;box-sizing:border-box}
+        .sgx-pw-wrap input:focus{outline:2px solid #4f7cff;border-color:transparent}
+        .sgx-pw-eye{position:absolute;right:5px;background:transparent;border:0;color:#8c96ab;cursor:pointer;padding:4px 6px;border-radius:6px;font-size:14px}
+        .sgx-pw-eye:hover{color:#fff;background:#222736}
+        .sgx-pw-err{min-height:1.2em;font-size:13px;color:#ff6b6b}
+        .sgx-pw-err.ok{color:#6bdc8b}
+        .sgx-pw-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+        .sgx-pw-btn{padding:8px 14px;border-radius:8px;border:1px solid #2a2f3d;background:#0f1117;color:#e6e8ee;cursor:pointer;font:13.5px system-ui,sans-serif}
+        .sgx-pw-btn.primary{background:#4f7cff;border-color:#4f7cff;color:#fff;font-weight:600}
+        .sgx-pw-btn:disabled{opacity:.6;cursor:wait}
+      `;
+      document.head.appendChild(st);
+    }
+
+    const ov = document.createElement("div");
+    ov.className = "sgx-pw-ov";
+    ov.innerHTML = `
+      <div class="sgx-pw-card" role="dialog" aria-modal="true">
+        <div class="sgx-pw-head">
+          <h3>🔑 ${esc(title)}</h3>
+          <button type="button" class="sgx-pw-btn" id="sgxPwClose" style="padding:4px 9px">✕</button>
+        </div>
+        ${subtitle ? `<p class="sgx-pw-sub">${esc(subtitle)}</p>` : ""}
+        <form class="sgx-pw-form" id="sgxPwForm">
+          ${requireCurrent ? `
+            <label>Contraseña actual
+              <div class="sgx-pw-wrap">
+                <input name="cur" type="password" autocomplete="current-password" required autofocus>
+                <button type="button" class="sgx-pw-eye" aria-label="Mostrar">👁</button>
+              </div>
+            </label>` : ""}
+          <label>Nueva contraseña (mínimo 8 caracteres)
+            <div class="sgx-pw-wrap">
+              <input name="p1" type="password" autocomplete="new-password" minlength="8" required ${requireCurrent ? "" : "autofocus"}>
+              <button type="button" class="sgx-pw-eye" aria-label="Mostrar">👁</button>
+            </div>
+          </label>
+          <label>Confirmar nueva contraseña
+            <div class="sgx-pw-wrap">
+              <input name="p2" type="password" autocomplete="new-password" minlength="8" required>
+              <button type="button" class="sgx-pw-eye" aria-label="Mostrar">👁</button>
+            </div>
+          </label>
+          <div class="sgx-pw-err" id="sgxPwMsg"></div>
+          <div class="sgx-pw-actions">
+            <button type="button" class="sgx-pw-btn" id="sgxPwCancel">Cancelar</button>
+            <button type="submit" class="sgx-pw-btn primary" id="sgxPwSave">Guardar contraseña</button>
+          </div>
+        </form>
+      </div>`;
+
+    const close = () => { document.removeEventListener("keydown", onKey); ov.remove(); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    ov.querySelector("#sgxPwClose").onclick = close;
+    ov.querySelector("#sgxPwCancel").onclick = close;
+    ov.querySelectorAll(".sgx-pw-eye").forEach((b) => {
+      b.onclick = () => {
+        const inp = b.previousElementSibling;
+        const show = inp.type === "password";
+        inp.type = show ? "text" : "password";
+        b.textContent = show ? "🙈" : "👁";
+      };
+    });
+
+    ov.querySelector("#sgxPwForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const msg = ov.querySelector("#sgxPwMsg");
+      const saveBtn = ov.querySelector("#sgxPwSave");
+      msg.className = "sgx-pw-err";
+      msg.textContent = "";
+      if (f.p1.value.length < 8) {
+        msg.textContent = "La contraseña debe tener al menos 8 caracteres";
+        return;
+      }
+      if (f.p1.value !== f.p2.value) {
+        msg.textContent = "Las contraseñas nuevas no coinciden";
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        await onSubmit({ currentPassword: f.cur ? f.cur.value : "", newPassword: f.p1.value });
+        close();
+      } catch (err) {
+        msg.textContent = err.message || "No se pudo cambiar la contraseña";
+        saveBtn.disabled = false;
+      }
+    };
+
+    document.body.appendChild(ov);
+    const first = ov.querySelector("input");
+    if (first) first.focus();
   }
 
   document.addEventListener("DOMContentLoaded", initUserChip);
