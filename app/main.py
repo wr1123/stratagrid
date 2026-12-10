@@ -11,11 +11,11 @@ from app.compose_parser import parse_compose_to_diagram
 from app.k8s_parser import parse_k8s_to_diagram
 from app.mermaid_parser import parse_mermaid_to_diagram
 from app.sql_parser import parse_sql_to_diagram
-from app.auth import init_auth, require_auth, router as auth_router
+from app.auth import init_auth, require_auth, router as auth_router, get_current_user, require_perm
 from app.sessions import router as sessions_router
 from app.schemas import DiagramDocument
 
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.6.1"
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR.parent / "data")))
@@ -54,25 +54,34 @@ def health():
     return {"status": "ok", "version": APP_VERSION, "read_only": READ_ONLY}
 
 
+def _user_dir(user) -> Path:
+    d = DATA_DIR / "diagrams" / str(user.id)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _summary(f: Path):
+    try:
+        doc = json.loads(f.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    return {
+        "id": f.stem,
+        "title": doc.get("title", f.stem),
+        "nodes": len(doc.get("nodes", [])),
+        "edges": len(doc.get("edges", [])),
+    }
+
+
 @app.get("/api/diagrams")
-def list_diagrams():
-    items = []
-    for f in sorted(DATA_DIR.glob("*.json")):
-        try:
-            doc = json.loads(f.read_text(encoding="utf-8"))
-            items.append({
-                "id": f.stem,
-                "title": doc.get("title", f.stem),
-                "nodes": len(doc.get("nodes", [])),
-                "edges": len(doc.get("edges", [])),
-            })
-        except Exception:
-            continue
-    return {"diagrams": items}
+def list_diagrams(user=Depends(require_auth)):
+    base = _user_dir(user) if user else DATA_DIR
+    files = sorted(base.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return {"diagrams": [s for s in map(_summary, files) if s]}
 
 
-@app.post("/api/diagrams", dependencies=[Depends(require_auth)])
-def save_diagram(doc: DiagramDocument):
+@app.post("/api/diagrams")
+def save_diagram(doc: DiagramDocument, user=Depends(require_perm("diagrams:write"))):
     if READ_ONLY:
         raise HTTPException(
             status_code=403,
@@ -80,20 +89,26 @@ def save_diagram(doc: DiagramDocument):
         )
     slug = _safe_slug(doc.id or doc.title)
     doc.id = slug
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    target = DATA_DIR / f"{slug}.json"
-    target.write_text(doc.model_dump_json(indent=2), encoding="utf-8")
+    base = _user_dir(user) if user else DATA_DIR
+    base.mkdir(parents=True, exist_ok=True)
+    target = base / f"{slug}.json"
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(doc.model_dump_json(indent=2), encoding="utf-8")
+    tmp.replace(target)
     return {"saved": True, "id": slug}
 
 
 @app.get("/api/diagrams/{diagram_id}")
-def load_diagram(diagram_id: str):
+def load_diagram(diagram_id: str, user=Depends(get_current_user)):
     slug = _safe_slug(diagram_id)
-    target = DATA_DIR / f"{slug}.json"
-    if not target.exists():
-        raise HTTPException(status_code=404, detail="Diagrama no encontrado")
-    return json.loads(target.read_text(encoding="utf-8"))
-
+    candidates = []
+    if user:
+        candidates.append(_user_dir(user) / f"{slug}.json")
+    candidates.append(DATA_DIR / f"{slug}.json")
+    for target in candidates:
+        if target.exists():
+            return json.loads(target.read_text(encoding="utf-8"))
+    raise HTTPException(status_code=404, detail="Diagrama no encontrado")
 
 @app.post("/api/import/compose", dependencies=[Depends(require_auth)])
 def import_docker_compose(payload: dict = Body(...)):
@@ -154,7 +169,7 @@ from app.auth import AUTH_REQUIRED, has_valid_session  # noqa: E402
 
 @app.middleware("http")
 async def _login_gate(request: Request, call_next):
-    if (AUTH_REQUIRED and request.url.path == "/"
+    if (AUTH_REQUIRED and request.url.path in ("/", "/static/index.html")
             and request.query_params.get("embed") != "1"
             and not has_valid_session(request)):
         return RedirectResponse("/login", status_code=302)

@@ -18,6 +18,9 @@ from app.db import Base, Role, SessionLocal, User, UserSession, engine, get_db
 
 COOKIE_NAME = "sg_session"
 SESSION_DAYS = int(os.getenv("SESSION_DAYS", "7"))
+IDLE_TIMEOUT_SECONDS = int(os.getenv("SESSION_IDLE_SECONDS", "300"))  # 5 minutos por defecto
+      # con "Mantener sesión"
+SESSION_HOURS = int(os.getenv("SESSION_HOURS", "12"))   # sin marcarlo
 
 
 def _flag(name: str) -> bool:
@@ -117,11 +120,32 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> Optiona
             token = auth[7:].strip()
     if not token:
         return None
-    sess = db.get(UserSession, _token_hash(token))
+    thash = _token_hash(token)
+    sess = db.get(UserSession, thash)
     if not sess or sess.expires_at < _now():
+        if sess:
+            db.execute(delete(UserSession).where(UserSession.token == thash))
+            db.commit()
         return None
     user = sess.user
-    return user if user and user.is_active else None
+    if not user or not user.is_active:
+        return None
+
+    # Control de inactividad de 5 minutos (guardado en expires_at como ventana deslizante)
+    now = _now()
+    idle_deadline = now + timedelta(seconds=IDLE_TIMEOUT_SECONDS)
+    remaining = (sess.expires_at - now).total_seconds()
+    # Si la sesión tenía ventana de inactividad corta (<= 5 min) y ya venció, cerrar sesión
+    if remaining <= 0:
+        db.execute(delete(UserSession).where(UserSession.token == thash))
+        db.commit()
+        return None
+
+    # Renovar ventana de 5 minutos en actividad real (evitando escrituras excesivas cada segundo)
+    if request.headers.get("x-sg-passive") != "1":
+        sess.expires_at = idle_deadline
+        db.commit()
+    return user
 
 
 def require_auth(user: Optional[User] = Depends(get_current_user)) -> Optional[User]:
@@ -140,6 +164,7 @@ def _public(user: User) -> dict:
 class LoginBody(BaseModel):
     username: str
     password: str
+    remember: bool = False
 
 
 @router.post("/login")
@@ -155,11 +180,13 @@ def login(body: LoginBody, request: Request, response: Response,
 
     db.execute(delete(UserSession).where(UserSession.expires_at < _now()))
     token = secrets.token_urlsafe(48)
+    life = timedelta(days=SESSION_DAYS) if body.remember else timedelta(hours=SESSION_HOURS)
     db.add(UserSession(token=_token_hash(token), user_id=user.id,
-                       expires_at=_now() + timedelta(days=SESSION_DAYS)))
+                       expires_at=_now() + life))
     db.commit()
     response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
-                        secure=COOKIE_SECURE, max_age=SESSION_DAYS * 86400, path="/")
+                        secure=COOKIE_SECURE, path="/",
+                        max_age=SESSION_DAYS * 86400 if body.remember else None)
     return {"user": _public(user)}
 
 
@@ -335,3 +362,16 @@ def has_valid_session(request: Request) -> bool:
     with SessionLocal() as db:
         s = db.get(UserSession, _token_hash(token))
         return bool(s and s.expires_at >= _now() and s.user and s.user.is_active)
+
+# --- Permisos por rol ---
+def has_perm(user: User, perm: str) -> bool:
+    perms = json.loads(user.role.permissions or "[]")
+    return "*" in perms or perm in perms
+
+
+def require_perm(perm: str):
+    def dep(user: Optional[User] = Depends(require_auth)) -> Optional[User]:
+        if user is not None and not has_perm(user, perm):
+            raise HTTPException(403, "Tu rol no tiene permiso para esta acción")
+        return user
+    return dep

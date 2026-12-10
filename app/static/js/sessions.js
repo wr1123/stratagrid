@@ -5,10 +5,11 @@
 
   const FORMAT = "stratagrid", FORMAT_VERSION = 1;
   const LS_KEY = "sg:draft", SS_KEY = "sg:sid";
+  const IDLE_MS = 5 * 60 * 1000; // 5 minutos sin actividad
 
   const css = document.createElement("style");
   css.textContent = `
-    .sgx-recover{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;max-width:min(560px,94vw);
+    .sgx-recover{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;max-width:min(600px,94vw);
       background:#1d3557;color:#fff;border:1px solid #3b6ea8;border-radius:10px;padding:10px 14px;
       display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:14px system-ui,sans-serif;box-shadow:0 8px 24px #0008}
     .sgx-recover button{border-radius:6px;border:1px solid #fff6;background:transparent;color:#fff;cursor:pointer;padding:4px 10px;font:inherit}
@@ -20,12 +21,18 @@
 
   async function init() {
     if (typeof state === "undefined" || typeof loadDocumentObject !== "function") {
-      console.error("[sessions] no pude acceder a state/loadDocumentObject (¿canvas.js es un módulo?)");
+      console.error("[sessions] no pude acceder a state/loadDocumentObject");
       return;
     }
 
     const toast = (m) => (typeof showToast === "function" ? showToast(m) : console.log(m));
-    const currentDoc = () => ({ title: state.title, theme: state.theme, grid_size: state.gridSize, nodes: state.nodes, edges: state.edges });
+    const currentDoc = () => ({
+      title: state.title,
+      theme: state.theme,
+      grid_size: state.gridSize,
+      nodes: state.nodes,
+      edges: state.edges,
+    });
     const signature = () => JSON.stringify(currentDoc());
     const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, "0")).join("");
     const fit = () => { if (typeof fitDiagramToViewport === "function") requestAnimationFrame(() => fitDiagramToViewport(56)); };
@@ -46,17 +53,14 @@
       return doc;
     };
 
-    // ---- id de sesión por pestaña ----
     let sid = null;
     try { sid = sessionStorage.getItem(SS_KEY); } catch (_) {}
     if (!sid) { sid = newId(); try { sessionStorage.setItem(SS_KEY, sid); } catch (_) {} }
 
-    // ---- almacenamiento local (usuarios sin sesión o red de seguridad) ----
     const localGet = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || "null"); } catch (_) { return null; } };
     const localSet = (doc) => { try { localStorage.setItem(LS_KEY, JSON.stringify({ saved_at: new Date().toISOString(), document: doc })); } catch (_) {} };
     const localClear = () => { try { localStorage.removeItem(LS_KEY); } catch (_) {} };
 
-    // ---- servidor ----
     let serverOK = false;
     async function srv(method, path, body) {
       const r = await fetch("/api/sessions" + path, {
@@ -68,8 +72,9 @@
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }
+
     try {
-      const s = await (await fetch("/api/auth/status")).json();
+      const s = await (await fetch("/api/auth/status", { headers: { "x-sg-passive": "1" } })).json();
       serverOK = !!s.authenticated;
     } catch (_) { serverOK = false; }
 
@@ -85,7 +90,22 @@
       b.textContent = text;
     }
 
-    // ---- autoguardado: guarda cuando el diagrama lleva ~2.5 s sin cambiar ----
+    async function saveDraftNow(force = false) {
+      let sig;
+      try { sig = signature(); } catch (_) { return; }
+      if (!force && sig === lastSaved) return;
+      if (!state.nodes.length) return;
+      const doc = currentDoc();
+      localSet(doc);
+      try {
+        if (serverOK) await srv("PUT", "/" + sid, doc);
+        setBadge("✓ borrador " + hhmm() + (serverOK ? "" : " (local)"));
+      } catch (_) {
+        setBadge("✓ borrador " + hhmm() + " (local)");
+      }
+      lastSaved = sig;
+    }
+
     let lastSeen = signature(), lastSaved = lastSeen;
     if (skipRecover) setTimeout(() => { lastSeen = lastSaved = signature(); }, 2000);
 
@@ -94,20 +114,52 @@
       try { sig = signature(); } catch (_) { return; }
       if (sig !== lastSeen) { lastSeen = sig; return; }
       if (sig === lastSaved || !state.nodes.length) return;
-      const doc = currentDoc();
-      try {
-        if (serverOK) await srv("PUT", "/" + sid, doc);
-        else localSet(doc);
-        setBadge("✓ borrador " + hhmm() + (serverOK ? "" : " (local)"));
-      } catch (_) {
-        localSet(doc);
-        setBadge("✓ borrador " + hhmm() + " (local)");
-      }
-      lastSaved = sig;
+      await saveDraftNow(false);
     }
     setInterval(tick, 2500);
 
-    // ---- al guardar de verdad con 💾, el borrador sobra ----
+    // ---- Inactividad de 5 minutos: guardar avance y cerrar sesión ----
+    let idleTimer = null;
+    let closingByIdle = false;
+
+    async function handleIdleTimeout() {
+      if (closingByIdle) return;
+      closingByIdle = true;
+      await saveDraftNow(true);
+      if (serverOK) {
+        try { await fetch("/api/auth/logout", { method: "POST" }); } catch (_) {}
+        serverOK = false;
+      }
+      toast("Sesión cerrada por 5 min de inactividad. Tu avance quedó guardado.");
+      setTimeout(() => { window.location.href = "/login?reason=idle"; }, 600);
+    }
+
+    function resetIdleTimer() {
+      if (closingByIdle) return;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(handleIdleTimeout, IDLE_MS);
+    }
+
+    ["pointerdown", "keydown", "wheel", "touchstart"].forEach((ev) => {
+      window.addEventListener(ev, resetIdleTimer, { passive: true });
+    });
+    resetIdleTimer();
+
+    // Guardar avance al ocultar o cerrar pestaña
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && state.nodes.length) {
+        const doc = currentDoc();
+        localSet(doc);
+        if (serverOK && navigator.sendBeacon) {
+          try {
+            const blob = new Blob([JSON.stringify(doc)], { type: "application/json" });
+            navigator.sendBeacon("/api/sessions/" + encodeURIComponent(sid) + "/flush", blob);
+          } catch (_) {}
+        }
+      }
+    });
+
+    // ---- Al guardar con 💾, limpiar borrador ----
     const prevFetch = window.fetch;
     window.fetch = async (...a) => {
       const res = await prevFetch(...a);
@@ -115,7 +167,8 @@
         const url = new URL(typeof a[0] === "string" ? a[0] : a[0].url, location.href);
         const method = ((a[1] && a[1].method) || (a[0] && a[0].method) || "GET").toUpperCase();
         if (res.ok && method === "POST" && url.pathname === "/api/diagrams") {
-          if (serverOK) srv("DELETE", "/" + sid).catch(() => {}); else localClear();
+          if (serverOK) srv("DELETE", "/" + sid).catch(() => {});
+          localClear();
           lastSeen = lastSaved = signature();
           setBadge("");
         }
@@ -123,7 +176,6 @@
       return res;
     };
 
-    // ---- recuperar borrador ----
     async function recover(c) {
       try {
         let doc;
@@ -140,9 +192,11 @@
         toast("✓ Borrador recuperado");
       } catch (_) { toast("No se pudo recuperar el borrador"); }
     }
+
     async function discard(c) {
       try { if (c.kind === "server") await srv("DELETE", "/" + c.id); else localClear(); } catch (_) {}
     }
+
     function showBanner(c) {
       const bar = document.createElement("div");
       bar.className = "sgx-recover";
@@ -157,6 +211,7 @@
       bar.append(txt, ok, no);
       document.body.appendChild(bar);
     }
+
     async function offerRecovery() {
       let cand = null;
       try {
@@ -164,7 +219,8 @@
           const { sessions } = await srv("GET", "");
           const s = sessions.find((x) => x.nodes > 0);
           if (s) cand = { kind: "server", id: s.id, title: s.title, nodes: s.nodes, saved_at: s.saved_at };
-        } else {
+        }
+        if (!cand) {
           const l = localGet();
           if (l && l.document && Array.isArray(l.document.nodes) && l.document.nodes.length) {
             cand = { kind: "local", title: l.document.title, nodes: l.document.nodes.length, saved_at: l.saved_at, doc: l.document };
@@ -174,7 +230,6 @@
       if (cand && !state.nodes.length) showBanner(cand);
     }
 
-    // ---- archivo .sgrid ----
     function downloadSgrid() {
       const env = { format: FORMAT, format_version: FORMAT_VERSION, kind: "diagram", saved_at: new Date().toISOString(), document: currentDoc() };
       const blob = new Blob([JSON.stringify(env, null, 2)], { type: "application/json" });
@@ -188,6 +243,7 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast("✓ Descargado " + a.download);
     }
+
     async function openSgrid(file) {
       if (file.size > 10 * 1024 * 1024) return toast("Archivo demasiado grande");
       let env;
@@ -204,6 +260,7 @@
       fit();
       toast("✓ Abierto " + file.name);
     }
+
     (function addButtons() {
       const host = document.querySelector(".toolbar-actions");
       if (!host) return;

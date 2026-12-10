@@ -99,3 +99,7 @@ def put_session(sid: str, doc: DiagramDocument, user: User = Depends(_need_user)
 def delete_session(sid: str, user: User = Depends(_need_user)):
     _path(user, sid).unlink(missing_ok=True)
     return {"deleted": True}
+
+@router.post("/{sid}/flush")
+def flush_session(sid: str, doc: DiagramDocument, user: User = Depends(_need_user)):
+    return put_session(sid, doc, user)
