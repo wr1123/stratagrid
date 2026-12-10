@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.db import Base, Role, SessionLocal, User, UserSession, engine, get_db
+from app.db import Base, Role, SessionLocal, User, UserSession, engine, get_db, DATA_DIR
 
 COOKIE_NAME = "sg_session"
 SESSION_DAYS = int(os.getenv("SESSION_DAYS", "7"))
