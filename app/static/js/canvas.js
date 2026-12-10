@@ -2185,3 +2185,10 @@ initV14({
   setDiagramTheme,
   NODE_CATALOG,
 });
+
+// sg-global-bridge: expone estado y utilidades del módulo a explorer.js, sessions.js y mobile-diagrams.js
+window.state = state;
+if (typeof loadDocumentObject === "function") window.loadDocumentObject = loadDocumentObject;
+if (typeof fitDiagramToViewport === "function") window.fitDiagramToViewport = fitDiagramToViewport;
+if (typeof showToast === "function") window.showToast = showToast;
+if (typeof buildExportSvg === "function") window.buildExportSvg = buildExportSvg;

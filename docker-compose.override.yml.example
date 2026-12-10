@@ -1,0 +1,11 @@
+services:
+  stratagrid:
+    environment:
+      AUTH_REQUIRED: "1"
+      SESSION_IDLE_SECONDS: "300"      # 5 minutos de inactividad
+      ADMIN_USER: "admin"
+      ADMIN_PASSWORD: "CambiaEstaClaveSegura123"
+      COOKIE_SECURE: "0"               # Pon "1" si sirves detrás de HTTPS
+      # DATABASE_URL: "postgresql://user:pass@host:5432/stratagrid"
+    volumes:
+      - ./data:/app/data
