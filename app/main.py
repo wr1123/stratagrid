@@ -12,9 +12,10 @@ from app.k8s_parser import parse_k8s_to_diagram
 from app.mermaid_parser import parse_mermaid_to_diagram
 from app.sql_parser import parse_sql_to_diagram
 from app.auth import init_auth, require_auth, router as auth_router
+from app.sessions import router as sessions_router
 from app.schemas import DiagramDocument
 
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR.parent / "data")))
@@ -23,6 +24,7 @@ READ_ONLY = os.getenv("READ_ONLY", "0").strip().lower() in {"1", "true", "yes", 
 
 app = FastAPI(title="StrataGrid", version=APP_VERSION)
 app.include_router(auth_router)
+app.include_router(sessions_router)
 
 
 @app.on_event("startup")

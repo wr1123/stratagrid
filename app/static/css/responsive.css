@@ -1,0 +1,68 @@
+/* responsive.css: se carga después de studio.css */
+
+/* Alto repartido por flex, ya no un calc() fijo (la barra puede medir 1, 2 o 3 filas) */
+body { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+.topbar { flex: 0 0 auto; }
+.workspace {
+  flex: 1 1 auto; min-height: 0; height: auto; overflow: hidden;
+  grid-template-rows: minmax(0, 1fr);
+}
+.canvas-stage { min-width: 0; min-height: 0; }
+
+/* Escritorio: si los botones no caben, bajan de fila en vez de salirse */
+.toolbar-actions { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+
+/* Tablet y ventanas medias: paneles como cajón */
+@media (max-width: 1100px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .mobile-only-btn, .panel-close { display: inline-flex; align-items: center; }
+  .badge-step { display: none; }
+
+  .topbar { gap: 6px; padding: 4px 8px; }
+  .doc-meta { flex: 1 1 220px; min-width: 0; }
+  .doc-meta input { width: 100%; max-width: none; }
+
+  /* una sola fila de acciones con desplazamiento horizontal */
+  .toolbar-actions {
+    flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start;
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+  }
+  .toolbar-actions > * { flex: 0 0 auto; }
+  #btnToggleRight { order: -3; }   /* Props, Guardar y Abrir siempre a la vista */
+  #btnSaveServer  { order: -2; }
+  #btnTemplates   { order: -1; }
+
+  .panel {
+    position: absolute; top: 0; bottom: 0; z-index: 50;
+    width: min(320px, 88vw);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .65);
+    transition: transform .2s ease;
+  }
+  .panel-left  { left: 0;  transform: translateX(-105%); }
+  .panel-right { right: 0; transform: translateX(105%); }
+  .panel-left.open, .panel-right.open { transform: translateX(0); }
+}
+
+/* Celular */
+@media (max-width: 700px) {
+  .minimap-box { display: none; }
+  .align-hud {
+    left: 8px; right: auto; top: auto; bottom: 8px; transform: none;
+    max-width: calc(100% - 16px); overflow-x: auto; white-space: nowrap;
+  }
+  .zoom-hud { top: 8px; bottom: auto; left: auto; right: 8px; }
+  .modal { max-width: 96vw; max-height: 90dvh; overflow: auto; }
+}
+@media (max-width: 600px) {
+  .doc-meta { order: 3; flex-basis: 100%; }
+}
+
+/* Pantallas táctiles */
+@media (pointer: coarse) {
+  .topbar button, .topbar select, .topbar .toggle-chip, .topbar a.btn-ghost { min-height: 40px; }
+  .zoom-hud button, .align-hud button, .panel-close { min-width: 40px; min-height: 40px; }
+  /* iOS hace zoom al enfocar inputs con menos de 16px */
+  input, select, textarea { font-size: 16px !important; }
+  /* zona de toque más grande en los puertos de conexión */
+  .node-port { stroke: transparent; stroke-width: 22px; }
+}
