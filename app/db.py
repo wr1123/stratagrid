@@ -1,3 +1,4 @@
+from typing import Optional
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -90,6 +91,11 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
 
+    email: Mapped[str] = mapped_column(String(160), default="", nullable=False, index=True)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    verify_token_hash: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    verify_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
     role: Mapped["Role"] = relationship(back_populates="users")
     sessions: Mapped[list["UserSession"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
@@ -115,3 +121,27 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def ensure_user_email_columns() -> None:
+    from sqlalchemy import inspect, text
+
+    try:
+        insp = inspect(engine)
+        if not insp.has_table("users"):
+            return
+        cols = {c["name"] for c in insp.get_columns("users")}
+        with engine.begin() as conn:
+            if "email" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(160) NOT NULL DEFAULT ''"))
+            if "email_verified" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 1"))
+            if "verify_token_hash" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN verify_token_hash VARCHAR(128) NOT NULL DEFAULT ''"))
+            if "verify_expires_at" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN verify_expires_at DATETIME NULL"))
+    except Exception:
+        pass
+
+
+ensure_user_email_columns()

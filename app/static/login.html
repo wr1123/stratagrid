@@ -10,7 +10,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center;
          background: #0f1117; color: #e6e8ee; font: 15px system-ui, sans-serif; padding: 16px; }
-  .card { width: min(390px, 94vw); background: #181b24; border: 1px solid #2a2f3d;
+  .card { width: min(410px, 94vw); background: #181b24; border: 1px solid #2a2f3d;
           border-radius: 14px; padding: 26px; display: grid; gap: 16px;
           box-shadow: 0 20px 50px rgba(0,0,0,.45); }
   h1 { margin: 0; font-size: 21px; }
@@ -34,7 +34,10 @@
                    color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
   button.primary:hover { background: #3f6cf0; }
   button.primary:disabled { opacity: .6; cursor: wait; }
+  button.link { background: none; border: 0; color: #7ea1ff; font-size: 13px; cursor: pointer; padding: 0; text-align: left; }
+  button.link:hover { text-decoration: underline; }
   .err { color: #ff6b6b; font-size: 13px; min-height: 1.2em; }
+  .ok { color: #6ee7b7; font-size: 13px; background: rgba(16,185,129,.12); border: 1px solid rgba(110,231,183,.3); padding: 10px 12px; border-radius: 8px; }
   .hint { color: #7f899e; font-size: 12px; line-height: 1.4; }
   label.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   label.chk input { width: auto; padding: 0; }
@@ -47,6 +50,10 @@
 <script>
 const app = document.getElementById("app");
 const EYE = '<button type="button" class="eye" aria-label="Mostrar contraseña">👁</button>';
+const params = new URLSearchParams(location.search);
+let banner = "";
+if (params.get("verified") === "1") banner = "✓ Correo verificado. Ya puedes iniciar sesión.";
+else if (params.get("verified") === "expired") banner = "El enlace de verificación expiró o no es válido.";
 
 function wireEyes() {
   app.querySelectorAll(".eye").forEach((btn) => {
@@ -66,7 +73,7 @@ async function post(url, data) {
     body: JSON.stringify(data),
   });
   const d = await r.json().catch(() => ({}));
-  return { ok: r.ok, detail: typeof d.detail === "string" ? d.detail : "" };
+  return { ok: r.ok, data: d, detail: typeof d.detail === "string" ? d.detail : "" };
 }
 
 function showAuth(allowSignup, mode) {
@@ -74,65 +81,93 @@ function showAuth(allowSignup, mode) {
   app.innerHTML = `
     <div class="card">
       <h1>StrataGrid</h1>
-      <p class="sub">${isReg ? "Crea tu cuenta para diseñar y guardar tus diagramas" : "Inicia sesión para continuar"}</p>
+      <p class="sub">${isReg ? "Crea tu cuenta y verifica tu correo electrónico" : "Inicia sesión para continuar"}</p>
+      ${banner ? `<div class="ok" id="ban"></div>` : ""}
       ${allowSignup ? `<div class="tabs">
         <button type="button" id="tLogin" class="${isReg ? "" : "on"}">Iniciar sesión</button>
         <button type="button" id="tReg" class="${isReg ? "on" : ""}">Crear cuenta</button>
       </div>` : ""}
       ${isReg ? `<form id="fReg">
         <label>Usuario <input name="u" autocomplete="username" placeholder="ej. ana.gomez" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]{3,32}" required></label>
+        <label>Correo electrónico <input name="e" type="email" autocomplete="email" placeholder="ana@ejemplo.com" maxlength="160" required></label>
         <label>Nombre visible (opcional) <input name="n" autocomplete="name" placeholder="ej. Ana Gómez" maxlength="80"></label>
         <label>Contraseña (mínimo 8 caracteres) <span class="pw-wrap"><input name="p" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>${EYE}</span></label>
         <label>Confirmar contraseña <span class="pw-wrap"><input name="p2" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>${EYE}</span></label>
-        <div class="hint">Las cuentas nuevas son <b>editor</b>: tienen su propio espacio privado para guardar diagramas.</div>
+        <div class="hint">Te enviaremos un enlace de verificación antes de activar tu cuenta (rol <b>editor</b>).</div>
         <div class="err" id="err"></div>
+        <div class="ok" id="regOk" style="display:none"></div>
         <button class="primary" type="submit">Crear cuenta</button>
       </form>` : `<form id="fLogin">
         <label>Usuario <input name="u" autocomplete="username" required></label>
         <label>Contraseña <span class="pw-wrap"><input name="p" type="password" autocomplete="current-password" required>${EYE}</span></label>
         <label class="chk"><input type="checkbox" name="r"> Mantener sesión iniciada</label>
         <div class="err" id="err"></div>
+        <button type="button" class="link" id="resendBtn" style="display:none">Reenviar correo de verificación</button>
         <button class="primary" type="submit">Entrar</button>
       </form>`}
     </div>`;
 
+  if (banner && app.querySelector("#ban")) app.querySelector("#ban").textContent = banner;
   wireEyes();
   const first = app.querySelector("input");
   if (first) first.focus();
+
   if (allowSignup) {
     document.getElementById("tLogin").onclick = () => showAuth(true, "login");
     document.getElementById("tReg").onclick = () => showAuth(true, "register");
   }
 
   const fLogin = document.getElementById("fLogin");
-  if (fLogin) fLogin.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = e.target.querySelector("button.primary"), err = document.getElementById("err");
-    btn.disabled = true; err.textContent = "";
-    try {
-      const r = await post("/api/auth/login", {
-        username: e.target.u.value, password: e.target.p.value, remember: e.target.r.checked });
-      if (r.ok) { location.href = "/"; return; }
-      err.textContent = r.detail || "Error al iniciar sesión";
-    } catch (_) { err.textContent = "No se pudo conectar"; }
-    btn.disabled = false;
-  });
+  if (fLogin) {
+    const resendBtn = document.getElementById("resendBtn");
+    resendBtn.onclick = async () => {
+      const ident = fLogin.u.value.trim();
+      const err = document.getElementById("err");
+      if (!ident) { err.textContent = "Escribe tu usuario o correo arriba primero"; return; }
+      const r = await post("/api/auth/resend-verification", { identifier: ident });
+      err.textContent = r.data.message || r.detail || "Listo";
+    };
+    fLogin.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector("button.primary"), err = document.getElementById("err");
+      btn.disabled = true; err.textContent = ""; resendBtn.style.display = "none";
+      try {
+        const r = await post("/api/auth/login", {
+          username: e.target.u.value, password: e.target.p.value, remember: e.target.r.checked });
+        if (r.ok) { location.href = "/"; return; }
+        err.textContent = r.detail || "Error al iniciar sesión";
+        if (r.detail && r.detail.toLowerCase().includes("verificar")) resendBtn.style.display = "inline";
+      } catch (_) { err.textContent = "No se pudo conectar"; }
+      btn.disabled = false;
+    });
+  }
 
   const fReg = document.getElementById("fReg");
-  if (fReg) fReg.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = e.target.querySelector("button.primary"), err = document.getElementById("err");
-    err.textContent = "";
-    if (e.target.p.value !== e.target.p2.value) { err.textContent = "Las contraseñas no coinciden"; return; }
-    btn.disabled = true;
-    try {
-      const r = await post("/api/auth/register", {
-        username: e.target.u.value.trim(), display_name: e.target.n.value.trim(), password: e.target.p.value });
-      if (r.ok) { location.href = "/"; return; }
-      err.textContent = r.detail || "No se pudo crear la cuenta";
-    } catch (_) { err.textContent = "No se pudo conectar"; }
-    btn.disabled = false;
-  });
+  if (fReg) {
+    fReg.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector("button.primary"), err = document.getElementById("err"), regOk = document.getElementById("regOk");
+      err.textContent = ""; regOk.style.display = "none";
+      if (e.target.p.value !== e.target.p2.value) { err.textContent = "Las contraseñas no coinciden"; return; }
+      btn.disabled = true;
+      try {
+        const r = await post("/api/auth/register", {
+          username: e.target.u.value.trim(),
+          email: e.target.e.value.trim(),
+          display_name: e.target.n.value.trim(),
+          password: e.target.p.value,
+        });
+        if (r.ok) {
+          regOk.textContent = r.data.message || "Revisa tu correo para verificar tu cuenta.";
+          regOk.style.display = "block";
+          e.target.reset();
+        } else {
+          err.textContent = r.detail || "No se pudo crear la cuenta";
+        }
+      } catch (_) { err.textContent = "No se pudo conectar"; }
+      btn.disabled = false;
+    });
+  }
 }
 
 function showSession(user) {

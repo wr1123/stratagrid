@@ -177,7 +177,12 @@ def login(body: LoginBody, request: Request, response: Response,
     _throttle(key)
     user = db.scalar(select(User).where(func.lower(User.username) == body.username.strip().lower()))
     ok = verify_password(body.password, user.password_hash if user else _DUMMY_HASH)
-    if not user or not ok or not user.is_active:
+    if not user or not ok:
+        _throttle(key, add=True)
+        raise HTTPException(401, "Usuario o contraseña incorrectos")
+    if not getattr(user, "email_verified", True):
+        raise HTTPException(403, "Debes verificar tu correo electrónico antes de iniciar sesión")
+    if not user.is_active:
         _throttle(key, add=True)
         raise HTTPException(401, "Usuario o contraseña incorrectos")
 
@@ -315,6 +320,66 @@ def _get_signup_role(db: Session) -> Role:
     return role
 
 
+import logging
+import smtplib
+from email.message import EmailMessage
+from fastapi.responses import RedirectResponse
+
+_mail_log = logging.getLogger("stratagrid.email")
+
+SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "").strip()
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "no-reply@stratagrid.app").strip()
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://100.123.36.58:8195").strip().rstrip("/")
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
+
+
+def _send_verification_email(to_email: str, username: str, verify_url: str) -> None:
+    subject = "Verifica tu cuenta en StrataGrid"
+    text_body = (
+        f"Hola {username},\n\n"
+        f"Para activar tu cuenta en StrataGrid, abre este enlace (válido por 24 horas):\n"
+        f"{verify_url}\n\n"
+        f"Si no solicitaste esta cuenta, puedes ignorar este mensaje.\n"
+    )
+    if not SMTP_HOST:
+        _mail_log.warning("[DEV VERIFY EMAIL] to=%s user=%s url=%s", to_email, username, verify_url)
+        return
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = SMTP_FROM
+    msg["To"] = to_email
+    msg.set_content(text_body)
+
+    if SMTP_PORT == 465:
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            if SMTP_USER:
+                srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
+    else:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            srv.ehlo()
+            srv.starttls()
+            srv.ehlo()
+            if SMTP_USER:
+                srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
+
+
+class RegisterBody(BaseModel):
+    username: str
+    email: str
+    password: str
+    display_name: str = ""
+
+
+class ResendVerificationBody(BaseModel):
+    identifier: str
+
+
 @router.post("/register", status_code=201)
 def register(body: RegisterBody, request: Request, response: Response,
              db: Session = Depends(get_db)):
@@ -325,38 +390,50 @@ def register(body: RegisterBody, request: Request, response: Response,
     _throttle(tkey)
 
     uname = body.username.strip()
+    email = body.email.strip().lower()
     if not re.fullmatch(r"[A-Za-z0-9._-]{3,32}", uname):
         raise HTTPException(400, "Usuario inválido (3–32 caracteres: letras, números, . _ -)")
+    if not EMAIL_RE.fullmatch(email) or len(email) > 160:
+        raise HTTPException(400, "Correo electrónico inválido")
     if len(body.password) < MIN_PASSWORD:
         raise HTTPException(400, f"La contraseña debe tener al menos {MIN_PASSWORD} caracteres")
 
-    exists = db.scalar(select(User).where(func.lower(User.username) == uname.lower()))
-    if exists:
+    if db.scalar(select(User).where(func.lower(User.username) == uname.lower())):
         _throttle(tkey, add=True)
         raise HTTPException(409, "Ese usuario ya existe")
+    if db.scalar(select(User).where(func.lower(User.email) == email)):
+        _throttle(tkey, add=True)
+        raise HTTPException(409, "Ese correo electrónico ya está registrado")
 
     role = _get_signup_role(db)
+    raw_token = secrets.token_urlsafe(32)
     user = User(
         username=uname,
+        email=email,
+        email_verified=False,
+        verify_token_hash=_token_hash(raw_token),
+        verify_expires_at=_now() + timedelta(hours=24),
         display_name=body.display_name.strip()[:80],
         password_hash=hash_password(body.password),
         role=role,
-        is_active=True,
+        is_active=False,
     )
     db.add(user)
-    db.flush()
-
-    db.execute(delete(UserSession).where(UserSession.expires_at < _now()))
-    token = secrets.token_urlsafe(48)
-    db.add(UserSession(token=_token_hash(token), user_id=user.id,
-                       expires_at=_now() + timedelta(hours=SESSION_HOURS)))
     db.commit()
-    db.refresh(user)
     _throttle(tkey, add=True)
 
-    response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
-                        secure=COOKIE_SECURE, path="/")
-    return {"user": _public(user)}
+    verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
+    try:
+        _send_verification_email(email, uname, verify_url)
+    except Exception:
+        _mail_log.exception("Error enviando correo de verificación a %s", email)
+        raise HTTPException(502, "No se pudo enviar el correo de verificación")
+
+    return {
+        "pending_verification": True,
+        "email": email,
+        "message": "Cuenta creada. Revisa tu correo para verificar y activar tu cuenta.",
+    }
 
 
 @router.post("/change-password")
@@ -537,3 +614,48 @@ def admin_delete_user(user_id: int, _a: User = Depends(_require_admin),
     db.commit()
     _cleanup_user_data(uid)
     return {"deleted": True, "id": uid}
+
+
+@router.get("/verify-email")
+def verify_email(token: str, db: Session = Depends(get_db)):
+    t = (token or "").strip()
+    if not t:
+        return RedirectResponse(url="/login?verified=0", status_code=302)
+    th = _token_hash(t)
+    user = db.scalar(select(User).where(User.verify_token_hash == th))
+    if not user or not user.verify_expires_at or user.verify_expires_at < _now():
+        return RedirectResponse(url="/login?verified=expired", status_code=302)
+
+    user.email_verified = True
+    user.is_active = True
+    user.verify_token_hash = ""
+    user.verify_expires_at = None
+    db.commit()
+    return RedirectResponse(url="/login?verified=1", status_code=302)
+
+
+@router.post("/resend-verification")
+def resend_verification(body: ResendVerificationBody, request: Request, db: Session = Depends(get_db)):
+    key = "resend|" + (request.client.host if request.client else "?")
+    _throttle(key)
+    _throttle(key, add=True)
+
+    ident = body.identifier.strip().lower()
+    if not ident:
+        raise HTTPException(400, "Indica tu usuario o correo electrónico")
+    user = db.scalar(
+        select(User).where((func.lower(User.username) == ident) | (func.lower(User.email) == ident))
+    )
+    if user and not user.email_verified and user.email:
+        raw_token = secrets.token_urlsafe(32)
+        user.verify_token_hash = _token_hash(raw_token)
+        user.verify_expires_at = _now() + timedelta(hours=24)
+        db.commit()
+        verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
+        try:
+            _send_verification_email(user.email, user.username, verify_url)
+        except Exception:
+            _mail_log.exception("Error reenviando correo a %s", user.email)
+            raise HTTPException(502, "No se pudo reenviar el correo de verificación")
+
+    return {"ok": True, "message": "Si la cuenta existe y está pendiente, se envió un nuevo enlace."}
