@@ -1,7 +1,7 @@
 services:
-  arch-diagram-studio:
+  stratagrid:
     build: .
-    container_name: arch-diagram-studio
+    container_name: stratagrid
     restart: unless-stopped
     ports:
       - "0.0.0.0:8195:8000"

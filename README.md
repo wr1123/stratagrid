@@ -1,8 +1,8 @@
-# Arch Diagram Studio
+# StrataGrid
 
 Editor visual web de diagramas de arquitectura de software, infraestructura y pipelines de datos, empaquetado como un contenedor Docker independiente con backend en **FastAPI** y lienzo **SVG** interactivo sin dependencias externas en tiempo de ejecución.
 
-![Arquitectura de Arch Diagram Studio](docs/architecture.svg)
+![Arquitectura de StrataGrid](docs/architecture.svg)
 
 ---
 
@@ -32,8 +32,8 @@ Editor visual web de diagramas de arquitectura de software, infraestructura y pi
 ## Despliegue rápido con Docker
 
 ```bash
-git clone https://github.com/wr1123/arch-diagram-studio.git
-cd arch-diagram-studio
+git clone https://github.com/wr1123/stratagrid.git
+cd stratagrid
 docker compose up -d --build
 ```
 
@@ -67,7 +67,7 @@ services:
 ## Estructura del proyecto
 
 ```text
-arch-diagram-studio/
+stratagrid/
 ├── app/
 │   ├── main.py              # API FastAPI, persistencia JSON y endpoint /api/import/compose
 │   ├── compose_parser.py    # Analizador topológico de docker-compose.yml

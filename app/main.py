@@ -13,14 +13,14 @@ from app.mermaid_parser import parse_mermaid_to_diagram
 from app.sql_parser import parse_sql_to_diagram
 from app.schemas import DiagramDocument
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.1"
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR.parent / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 READ_ONLY = os.getenv("READ_ONLY", "0").strip().lower() in {"1", "true", "yes", "on"}
 
-app = FastAPI(title="Arch Diagram Studio", version=APP_VERSION)
+app = FastAPI(title="StrataGrid", version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 

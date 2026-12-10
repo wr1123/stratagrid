@@ -210,7 +210,7 @@ export function generateHtmlSnippet(docState, options = {}) {
   const captionColor = isDark ? "#94a3b8" : "#64748b";
   const bg = options.transparentBg ? "transparent" : (isDark ? "#0b0f17" : "#f8fafc");
 
-  return `<!-- Diagrama generado con Arch Diagram Studio -->
+  return `<!-- Diagrama generado con StrataGrid -->
 <figure class="arch-diagram-card" style="margin:1.5rem 0;padding:1rem;border-radius:14px;border:1px solid ${border};background:${bg};">
   ${svgCode}
   <figcaption style="margin-top:0.65rem;font-size:0.82rem;color:${captionColor};text-align:center;">
@@ -372,9 +372,9 @@ export function generateDrawioXml(docState) {
     );
   }
 
-  const title = escapeXml(docState.title || "Arch Diagram Studio");
+  const title = escapeXml(docState.title || "StrataGrid");
   return `<?xml version="1.0" encoding="UTF-8"?>
-<mxfile host="Arch Diagram Studio" agent="Arch Diagram Studio v1.2" version="24.0.0">
+<mxfile host="StrataGrid" agent="StrataGrid v1.2" version="24.0.0">
   <diagram id="arch_studio_1" name="${title}">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="${docState.gridSize || 20}" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
       <root>
