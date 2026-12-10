@@ -150,14 +150,16 @@
     async function renderUsers() {
       const [{ users }, { roles }] = await Promise.all([api("/api/auth/admin/users"), api("/api/auth/admin/roles")]);
       const opts = (sel) => roles.map((r) => `<option ${r.name === sel ? "selected" : ""}>${esc(r.name)}</option>`).join("");
-      body.innerHTML = `<div style="overflow-x:auto;max-width:100%"><table><tr><th>Usuario</th><th>Rol</th><th>Activo</th><th></th></tr>
-        ${users.map((u) => `<tr data-id="${u.id}"><td>${esc(u.username)}<br><small>${esc(u.display_name)}</small></td>
+      const userById = new Map(users.map((u) => [String(u.id), u]));
+      body.innerHTML = `<div style="overflow-x:auto;max-width:100%"><table><tr><th>Usuario / Correo</th><th>Rol</th><th>Activo</th><th></th></tr>
+        ${users.map((u) => `<tr data-id="${u.id}"><td>${esc(u.username)}<br><small>${esc(u.display_name)}</small>${u.email ? `<div style="font-size:12px;color:#9aa3b5;margin-top:2px">✉️ ${esc(u.email)} ${u.email_verified ? '<span style="color:#6bdc8b">(verificado)</span>' : '<span style="color:#f5b942">(pendiente)</span>'}</div>` : `<div style="font-size:12px;color:#6c7486;margin-top:2px">Sin correo</div>`}</td>
           <td><select class="role">${opts(u.role)}</select></td>
           <td><input type="checkbox" class="act" ${u.is_active ? "checked" : ""}></td>
-          <td style="white-space:nowrap"><button type="button" class="pw">Cambiar clave</button> <button type="button" class="del" style="background:#5c1d24;color:#ffd6da;border:1px solid #992b38;border-radius:6px;padding:4px 8px;cursor:pointer">Eliminar</button></td></tr>`).join("")}</table></div>
+          <td style="white-space:nowrap"><button type="button" class="em">Correo</button> <button type="button" class="pw">Cambiar clave</button> <button type="button" class="del" style="background:#5c1d24;color:#ffd6da;border:1px solid #992b38;border-radius:6px;padding:4px 8px;cursor:pointer">Eliminar</button></td></tr>`).join("")}</table></div>
         <b>Nuevo usuario</b>
         <div class="sgx-row">
           <input id="nu" placeholder="usuario"><input id="nn" placeholder="nombre (opcional)">
+          <input id="ne" type="email" placeholder="correo (opcional)">
           <input id="np" type="password" placeholder="contraseña (mín. 8)">
           <select id="nr">${opts("viewer")}</select><button type="button" id="nc">Crear</button></div>`;
 
@@ -171,11 +173,38 @@
         };
         tr.querySelector(".role").onchange = (e) => patch({ role_name: e.target.value }, "Rol actualizado");
         tr.querySelector(".act").onchange = (e) => patch({ is_active: e.target.checked }, "Estado actualizado");
+        const uObj = userById.get(String(id)) || {};
+        const emBtn = tr.querySelector(".em");
+        if (emBtn) {
+          emBtn.onclick = () => {
+            openEmailModal({
+              username: uObj.username || "",
+              currentEmail: uObj.email || "",
+              onSubmit: async ({ email, emailAction }) => {
+                const res = await api("/api/auth/admin/users/" + id, {
+                  method: "PATCH",
+                  body: JSON.stringify({ email, email_action: emailAction }),
+                });
+                await render();
+                if (res.warning) say(res.warning, false);
+                else if (emailAction === "verify" && email) say("Correo guardado y enlace de validación enviado", true);
+                else if (emailAction === "notify" && email) say("Correo guardado y notificación enviada", true);
+                else say("Correo actualizado", true);
+              },
+            });
+          };
+        }
         const delBtn = tr.querySelector(".del");
     if (delBtn) {
       delBtn.onclick = async () => {
         const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
-        if (!window.confirm(`¿Eliminar permanentemente la cuenta "${uname}" y sus diagramas?`)) return;
+        const ok = await openConfirmModal({
+              title: "Eliminar cuenta",
+              message: `¿Eliminar permanentemente la cuenta "${uname}" y sus diagramas?`,
+              confirmText: "Eliminar",
+              danger: true,
+            });
+            if (!ok) return;
         try {
           await api("/api/auth/admin/users/" + id, { method: "DELETE" });
           await render();
@@ -200,6 +229,7 @@
         try {
           await api("/api/auth/admin/users", { method: "POST", body: JSON.stringify({
             username: body.querySelector("#nu").value, display_name: body.querySelector("#nn").value,
+            email: body.querySelector("#ne").value,
             password: body.querySelector("#np").value, role_name: body.querySelector("#nr").value }) });
           await render(); say("Usuario creado", true);
         } catch (e) { say(e.message, false); }
@@ -439,6 +469,143 @@
     document.body.appendChild(ov);
     const inp = ov.querySelector('input[name="pw"]');
     if (inp) inp.focus();
+  }
+
+  function openConfirmModal({ title = "Confirmar", message = "", confirmText = "Confirmar", danger = false }) {
+    if (!document.getElementById("sgx-cfm-css")) {
+      const st = document.createElement("style");
+      st.id = "sgx-cfm-css";
+      st.textContent = `
+        .sgx-cfm-ov{position:fixed;inset:0;background:rgba(4,7,15,.76);backdrop-filter:blur(4px);z-index:10050;display:grid;place-items:center;padding:16px}
+        .sgx-cfm-card{width:min(410px,94vw);background:#181b24;color:#e6e8ee;border:1px solid #2a2f3d;border-radius:14px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.55);font:14px system-ui,sans-serif;display:grid;gap:14px}
+        .sgx-cfm-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+        .sgx-cfm-head h3{margin:0;font-size:17px}
+        .sgx-cfm-msg{margin:0;font-size:13.5px;color:#c3c9d6;line-height:1.45}
+        .sgx-cfm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
+        .sgx-cfm-btn{padding:8px 14px;border-radius:8px;border:1px solid #2a2f3d;background:#0f1117;color:#e6e8ee;cursor:pointer;font:13.5px system-ui,sans-serif}
+        .sgx-cfm-btn:hover{background:#222736}
+        .sgx-cfm-btn.primary{background:#4f7cff;border-color:#4f7cff;color:#fff;font-weight:600}
+        .sgx-cfm-btn.danger{background:#8f2431;border-color:#b83242;color:#fff;font-weight:600}
+        .sgx-cfm-btn.danger:hover{background:#a82a39}
+      `;
+      document.head.appendChild(st);
+    }
+
+    return new Promise((resolve) => {
+      const ov = document.createElement("div");
+      ov.className = "sgx-cfm-ov";
+      ov.innerHTML = `
+        <div class="sgx-cfm-card" role="dialog" aria-modal="true">
+          <div class="sgx-cfm-head">
+            <h3>${danger ? "⚠️ " : ""}${esc(title)}</h3>
+            <button type="button" class="sgx-cfm-btn" id="sgxCfmClose" style="padding:4px 9px">✕</button>
+          </div>
+          <p class="sgx-cfm-msg">${esc(message)}</p>
+          <div class="sgx-cfm-actions">
+            <button type="button" class="sgx-cfm-btn" id="sgxCfmCancel">Cancelar</button>
+            <button type="button" class="sgx-cfm-btn ${danger ? "danger" : "primary"}" id="sgxCfmOk">${esc(confirmText)}</button>
+          </div>
+        </div>`;
+
+      const done = (val) => {
+        document.removeEventListener("keydown", onKey);
+        ov.remove();
+        resolve(val);
+      };
+      const onKey = (e) => { if (e.key === "Escape") done(false); };
+      document.addEventListener("keydown", onKey);
+      ov.addEventListener("click", (e) => { if (e.target === ov) done(false); });
+      ov.querySelector("#sgxCfmClose").onclick = () => done(false);
+      ov.querySelector("#sgxCfmCancel").onclick = () => done(false);
+      ov.querySelector("#sgxCfmOk").onclick = () => done(true);
+
+      document.body.appendChild(ov);
+      ov.querySelector("#sgxCfmCancel").focus();
+    });
+  }
+
+  function openEmailModal({ username, currentEmail = "", onSubmit }) {
+    if (!document.getElementById("sgxEmStyle")) {
+      const st = document.createElement("style");
+      st.id = "sgxEmStyle";
+      st.textContent = `
+        .sgx-em-ov{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;
+          background:rgba(0,0,0,.62);padding:16px;box-sizing:border-box}
+        .sgx-em-card{background:#161b26;color:#e6e8ee;border:1px solid #2a2f3d;border-radius:14px;
+          padding:20px 22px;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.55);
+          font:14px system-ui,sans-serif;box-sizing:border-box}
+        .sgx-em-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+        .sgx-em-head h3{margin:0;font-size:18px}
+        .sgx-em-btn{background:#0f1117;color:#e6e8ee;border:1px solid #2a2f3d;border-radius:8px;
+          padding:8px 14px;font:inherit;cursor:pointer}
+        .sgx-em-btn:hover{border-color:#4c6ef5}
+        .sgx-em-btn.primary{background:#4c6ef5;border-color:#4c6ef5;color:#fff}
+        .sgx-em-btn:disabled{opacity:.6;cursor:default}
+        .sgx-em-actions{display:flex;gap:8px;justify-content:flex-end}`;
+      document.head.appendChild(st);
+    }
+    document.querySelectorAll(".sgx-em-ov").forEach((n) => n.remove());
+    const ov = document.createElement("div");
+    ov.className = "sgx-em-ov";
+    ov.innerHTML = `
+      <div class="sgx-em-card" role="dialog" aria-modal="true" style="width:min(440px,94vw)">
+        <div class="sgx-em-head">
+          <h3>✉️ Correo · ${esc(username)}</h3>
+          <button type="button" class="sgx-em-btn" id="sgxEmClose" style="padding:4px 9px">✕</button>
+        </div>
+        <form id="sgxEmForm" style="display:grid;gap:12px">
+          <label style="display:grid;gap:6px;font-size:12.5px;color:#9aa3b5">
+            Correo electrónico
+            <input name="email" type="email" value="${esc(currentEmail)}" placeholder="usuario@dominio.com"
+              style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid #2a2f3d;background:#0f1117;color:#e6e8ee;font:14px system-ui,sans-serif;box-sizing:border-box">
+          </label>
+          <div style="display:grid;gap:7px;font-size:13px;color:#c3c9d6;background:#0f1117;border:1px solid #2a2f3d;border-radius:8px;padding:10px 12px">
+            <label style="display:flex;gap:8px;align-items:center;cursor:pointer">
+              <input type="radio" name="act" value="none" checked>
+              <span>Solo guardar el correo (sin enviar email)</span>
+            </label>
+            <label style="display:flex;gap:8px;align-items:center;cursor:pointer">
+              <input type="radio" name="act" value="notify">
+              <span>Enviar notificación al nuevo correo</span>
+            </label>
+            <label style="display:flex;gap:8px;align-items:center;cursor:pointer">
+              <input type="radio" name="act" value="verify">
+              <span>Enviar validación al nuevo correo (requiere verificar)</span>
+            </label>
+          </div>
+          <div id="sgxEmMsg" style="min-height:1.2em;font-size:13px;color:#ff6b6b"></div>
+          <div class="sgx-em-actions">
+            <button type="button" class="sgx-em-btn" id="sgxEmCancel">Cancelar</button>
+            <button type="submit" class="sgx-em-btn primary" id="sgxEmSave">Guardar correo</button>
+          </div>
+        </form>
+      </div>`;
+
+    const close = () => { document.removeEventListener("keydown", onKey); ov.remove(); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    ov.querySelector("#sgxEmClose").onclick = close;
+    ov.querySelector("#sgxEmCancel").onclick = close;
+
+    ov.querySelector("#sgxEmForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const msg = ov.querySelector("#sgxEmMsg");
+      const btn = ov.querySelector("#sgxEmSave");
+      msg.textContent = "";
+      btn.disabled = true;
+      try {
+        await onSubmit({ email: f.email.value.trim(), emailAction: f.act.value });
+        close();
+      } catch (err) {
+        msg.textContent = err.message || "No se pudo actualizar el correo";
+        btn.disabled = false;
+      }
+    };
+
+    document.body.appendChild(ov);
+    ov.querySelector('input[name="email"]').focus();
   }
 
   document.addEventListener("DOMContentLoaded", initUserChip);

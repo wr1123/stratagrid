@@ -231,6 +231,7 @@ class UserCreateBody(BaseModel):
     username: str
     password: str
     display_name: str = ""
+    email: str = ""
     role_name: str = "viewer"
 
 
@@ -238,6 +239,8 @@ class UserPatchBody(BaseModel):
     role_name: Optional[str] = None
     is_active: Optional[bool] = None
     password: Optional[str] = None
+    email: Optional[str] = None
+    email_action: Optional[str] = None  # "none" | "notify" | "verify"
 
 
 def _perms(role: Role) -> list:
@@ -290,6 +293,39 @@ def delete_own_account(body: DeleteAccountBody, response: Response,
     _cleanup_user_data(uid)
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"deleted": True}
+
+
+
+def _send_email_change_notice(to_email: str, username: str) -> None:
+    subject = "Actualización de correo en StrataGrid"
+    text_body = (
+        f"Hola {username},\n\n"
+        f"Un administrador ha registrado este correo electrónico ({to_email}) en tu cuenta de StrataGrid.\n"
+        f"Si no reconoces este cambio, contacta al administrador del sistema.\n"
+    )
+    if not SMTP_HOST:
+        _mail_log.warning("[DEV EMAIL NOTICE] to=%s user=%s", to_email, username)
+        return
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = SMTP_FROM
+    msg["To"] = to_email
+    msg.set_content(text_body)
+
+    if SMTP_PORT == 465:
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            if SMTP_USER:
+                srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
+    else:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
+            srv.ehlo()
+            srv.starttls()
+            srv.ehlo()
+            if SMTP_USER:
+                srv.login(SMTP_USER, SMTP_PASSWORD)
+            srv.send_message(msg)
 
 
 class RegisterBody(BaseModel):
@@ -476,6 +512,8 @@ def _other_active_admins(db: Session, exclude_id: int) -> int:
 
 def _user_out(u: User) -> dict:
     return {"id": u.id, "username": u.username, "display_name": u.display_name,
+            "email": getattr(u, "email", "") or "",
+            "email_verified": bool(getattr(u, "email_verified", True)),
             "role": u.role.name, "is_active": u.is_active}
 
 
@@ -526,7 +564,14 @@ def admin_create_user(body: UserCreateBody, _a: User = Depends(_require_admin),
     role = db.scalar(select(Role).where(Role.name == body.role_name.strip().lower()))
     if not role:
         raise HTTPException(400, "El rol indicado no existe")
+    new_email = (body.email or "").strip().lower()
+    if new_email:
+        if not EMAIL_RE.fullmatch(new_email) or len(new_email) > 160:
+            raise HTTPException(400, "Correo electrónico inválido")
+        if db.scalar(select(User).where(func.lower(User.email) == new_email)):
+            raise HTTPException(400, "Ese correo ya está registrado por otro usuario")
     user = User(username=username, display_name=(body.display_name or username).strip(),
+                email=new_email, email_verified=True,
                 password_hash=hash_password(body.password), role_id=role.id, is_active=True)
     db.add(user)
     db.commit()
@@ -561,11 +606,54 @@ def admin_patch_user(user_id: int, body: UserPatchBody, _a: User = Depends(_requ
         user.is_active = body.is_active
     if body.password:
         user.password_hash = hash_password(body.password)
+    mail_warning = None
+    if body.email is not None:
+        clean_email = body.email.strip().lower()
+        if clean_email:
+            if not EMAIL_RE.fullmatch(clean_email) or len(clean_email) > 160:
+                raise HTTPException(400, "Correo electrónico inválido")
+            dup = db.scalar(select(User).where(func.lower(User.email) == clean_email, User.id != user.id))
+            if dup:
+                raise HTTPException(400, "Ese correo ya está en uso por otro usuario")
+        user.email = clean_email
+        action = (body.email_action or "none").strip().lower()
+        if not clean_email:
+            user.email_verified = True
+            user.verify_token_hash = ""
+            user.verify_expires_at = None
+        elif action == "verify":
+            raw_token = secrets.token_urlsafe(32)
+            user.email_verified = False
+            user.verify_token_hash = _token_hash(raw_token)
+            user.verify_expires_at = _now() + timedelta(hours=24)
+            verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
+            try:
+                _send_verification_email(clean_email, user.username, verify_url)
+            except Exception:
+                _mail_log.exception("Error enviando validación a %s", clean_email)
+                mail_warning = "Correo guardado, pero falló el envío SMTP de validación"
+        elif action == "notify":
+            user.email_verified = True
+            user.verify_token_hash = ""
+            user.verify_expires_at = None
+            try:
+                _send_email_change_notice(clean_email, user.username)
+            except Exception:
+                _mail_log.exception("Error enviando notificación a %s", clean_email)
+                mail_warning = "Correo guardado, pero falló el envío SMTP de notificación"
+        else:
+            user.email_verified = True
+            user.verify_token_hash = ""
+            user.verify_expires_at = None
+
     if body.is_active is False or body.password:
         db.execute(delete(UserSession).where(UserSession.user_id == user.id))
     db.commit()
     db.refresh(user)
-    return {"user": _user_out(user)}
+    out = {"user": _user_out(user)}
+    if mail_warning:
+        out["warning"] = mail_warning
+    return out
 
 
 def has_valid_session(request: Request) -> bool:
