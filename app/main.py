@@ -3,7 +3,7 @@ import os
 import re
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -11,9 +11,10 @@ from app.compose_parser import parse_compose_to_diagram
 from app.k8s_parser import parse_k8s_to_diagram
 from app.mermaid_parser import parse_mermaid_to_diagram
 from app.sql_parser import parse_sql_to_diagram
+from app.auth import init_auth, require_auth, router as auth_router
 from app.schemas import DiagramDocument
 
-APP_VERSION = "1.4.1"
+APP_VERSION = "1.5.0"
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR.parent / "data")))
@@ -21,6 +22,12 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 READ_ONLY = os.getenv("READ_ONLY", "0").strip().lower() in {"1", "true", "yes", "on"}
 
 app = FastAPI(title="StrataGrid", version=APP_VERSION)
+app.include_router(auth_router)
+
+
+@app.on_event("startup")
+def _startup():
+    init_auth()
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -62,7 +69,7 @@ def list_diagrams():
     return {"diagrams": items}
 
 
-@app.post("/api/diagrams")
+@app.post("/api/diagrams", dependencies=[Depends(require_auth)])
 def save_diagram(doc: DiagramDocument):
     if READ_ONLY:
         raise HTTPException(
@@ -86,7 +93,7 @@ def load_diagram(diagram_id: str):
     return json.loads(target.read_text(encoding="utf-8"))
 
 
-@app.post("/api/import/compose")
+@app.post("/api/import/compose", dependencies=[Depends(require_auth)])
 def import_docker_compose(payload: dict = Body(...)):
     yaml_text = (payload.get("yaml") or "").strip()
     title = (payload.get("title") or "Arquitectura Docker Compose").strip()
@@ -98,7 +105,7 @@ def import_docker_compose(payload: dict = Body(...)):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.post("/api/import/mermaid")
+@app.post("/api/import/mermaid", dependencies=[Depends(require_auth)])
 def import_mermaid(payload: dict = Body(...)):
     code = (payload.get("mermaid") or "").strip()
     title = (payload.get("title") or "Arquitectura Mermaid").strip()
@@ -109,7 +116,7 @@ def import_mermaid(payload: dict = Body(...)):
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-@app.post("/api/import/k8s")
+@app.post("/api/import/k8s", dependencies=[Depends(require_auth)])
 def import_k8s(payload: dict = Body(...)):
     yaml_text = (payload.get("yaml") or "").strip()
     title = (payload.get("title") or "Arquitectura Kubernetes").strip()
@@ -121,7 +128,7 @@ def import_k8s(payload: dict = Body(...)):
         raise HTTPException(status_code=400, detail=str(exc))
 
 
-@app.post("/api/import/sql")
+@app.post("/api/import/sql", dependencies=[Depends(require_auth)])
 def import_sql(payload: dict = Body(...)):
     sql_text = (payload.get("sql") or "").strip()
     title = (payload.get("title") or "Esquema SQL").strip()
@@ -131,3 +138,36 @@ def import_sql(payload: dict = Body(...)):
         return parse_sql_to_diagram(sql_text, title=title)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/login", include_in_schema=False)
+def login_page():
+    return FileResponse(STATIC_DIR / "login.html")
+
+
+from fastapi import Request  # noqa: E402
+from fastapi.responses import RedirectResponse  # noqa: E402
+from app.auth import AUTH_REQUIRED, has_valid_session  # noqa: E402
+
+
+@app.middleware("http")
+async def _login_gate(request: Request, call_next):
+    if (AUTH_REQUIRED and request.url.path == "/"
+            and request.query_params.get("embed") != "1"
+            and not has_valid_session(request)):
+        return RedirectResponse("/login", status_code=302)
+    return await call_next(request)
+
+
+from fastapi import Request  # noqa: E402
+from fastapi.responses import RedirectResponse  # noqa: E402
+from app.auth import AUTH_REQUIRED, has_valid_session  # noqa: E402
+
+
+@app.middleware("http")
+async def _login_gate(request: Request, call_next):
+    if (AUTH_REQUIRED and request.url.path == "/"
+            and request.query_params.get("embed") != "1"
+            and not has_valid_session(request)):
+        return RedirectResponse("/login", status_code=302)
+    return await call_next(request)

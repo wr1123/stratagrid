@@ -1,0 +1,117 @@
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy import (
+    Boolean, DateTime, ForeignKey, Integer, String, Text, create_engine, event,
+)
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.orm import (
+    DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker,
+)
+
+DATA_DIR = Path(os.getenv("DATA_DIR", "/app/data" if Path("/app/data").exists() else "./data"))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+# Alias sin driver -> driver instalado por defecto en requirements.txt
+_DRIVER_ALIASES = {
+    "postgres": "postgresql+psycopg2",
+    "postgresql": "postgresql+psycopg2",
+    "mysql": "mysql+pymysql",
+    "mariadb": "mysql+pymysql",
+}
+
+
+def _normalize_db_url(raw_url: str) -> URL:
+    url = make_url(raw_url.strip())
+    if url.drivername in _DRIVER_ALIASES:
+        url = url.set(drivername=_DRIVER_ALIASES[url.drivername])
+    return url
+
+
+DEFAULT_SQLITE = f"sqlite:///{(DATA_DIR / 'stratagrid.db').resolve()}"
+DATABASE_URL: URL = _normalize_db_url(os.getenv("DATABASE_URL") or DEFAULT_SQLITE)
+DB_BACKEND: str = DATABASE_URL.get_backend_name()
+SAFE_DATABASE_URL: str = DATABASE_URL.render_as_string(hide_password=True)
+
+
+def get_db_backend() -> str:
+    return DB_BACKEND
+
+
+engine_kwargs: dict = {"pool_pre_ping": True}
+if DB_BACKEND == "sqlite":
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+elif DB_BACKEND == "mysql":
+    engine_kwargs["pool_recycle"] = 3600  # evita "server has gone away"
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
+
+if DB_BACKEND == "sqlite":
+    @event.listens_for(engine, "connect")
+    def _sqlite_pragmas(dbapi_conn, _record):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")  # sin esto ondelete=CASCADE no funciona
+        cur.execute("PRAGMA journal_mode=WAL")
+        cur.close()
+
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Role(Base):
+    __tablename__ = "roles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    description: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    permissions: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+
+    users: Mapped[list["User"]] = relationship(back_populates="role")
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+
+    role: Mapped["Role"] = relationship(back_populates="users")
+    sessions: Mapped[list["UserSession"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+
+    token: Mapped[str] = mapped_column(String(128), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, nullable=False)
+
+    user: Mapped["User"] = relationship(back_populates="sessions")
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

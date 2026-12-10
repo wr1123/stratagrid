@@ -5,3 +5,13 @@ __pycache__/
 data/*.json
 !data/.gitkeep
 .DS_Store
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.bak
+*.bak.*
+.env.*
+docker-compose.override.yml
+*.pyc

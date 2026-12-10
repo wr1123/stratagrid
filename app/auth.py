@@ -1,0 +1,337 @@
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.db import Base, Role, SessionLocal, User, UserSession, engine, get_db
+
+COOKIE_NAME = "sg_session"
+SESSION_DAYS = int(os.getenv("SESSION_DAYS", "7"))
+
+
+def _flag(name: str) -> bool:
+    return os.getenv(name, "0").strip().lower() in {"1", "true", "yes", "on"}
+
+
+AUTH_REQUIRED = _flag("AUTH_REQUIRED")
+COOKIE_SECURE = _flag("COOKIE_SECURE")  # actívalo si sirves por HTTPS
+
+DEFAULT_ROLES = [
+    ("admin", "Acceso total", ["*"]),
+    ("viewer", "Solo lectura", ["diagrams:read"]),
+]
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+# --- contraseñas (scrypt, stdlib) ---
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    n, r, p = 2**14, 8, 1
+    dk = hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, dklen=32)
+    b64 = lambda b: base64.b64encode(b).decode()
+    return f"scrypt${n}${r}${p}${b64(salt)}${b64(dk)}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        _, n, r, p, salt, dk = stored.split("$")
+        calc = hashlib.scrypt(
+            password.encode(), salt=base64.b64decode(salt),
+            n=int(n), r=int(r), p=int(p), dklen=32,
+        )
+        return hmac.compare_digest(calc, base64.b64decode(dk))
+    except Exception:
+        return False
+
+
+_DUMMY_HASH = hash_password("dummy")  # para igualar tiempos si el usuario no existe
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+# --- anti fuerza bruta básico (en memoria) ---
+_FAILS: dict[str, list[float]] = defaultdict(list)
+
+
+def _throttle(key: str, add: bool = False):
+    now = time.time()
+    _FAILS[key] = [t for t in _FAILS[key] if now - t < 300]
+    if add:
+        _FAILS[key].append(now)
+    elif len(_FAILS[key]) >= 5:
+        raise HTTPException(429, "Demasiados intentos, espera unos minutos")
+
+
+# --- arranque: crea tablas, roles y primer admin ---
+def init_auth():
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        roles = {}
+        for name, desc, perms in DEFAULT_ROLES:
+            role = db.scalar(select(Role).where(Role.name == name))
+            if not role:
+                role = Role(name=name, description=desc,
+                            permissions=json.dumps(perms), is_system=True)
+                db.add(role)
+                db.flush()
+            roles[name] = role
+        if not db.scalar(select(User).limit(1)):
+            username = os.getenv("ADMIN_USER", "admin").strip().lower()
+            password = os.getenv("ADMIN_PASSWORD")
+            generated = not password
+            if generated:
+                password = secrets.token_urlsafe(12)
+            db.add(User(username=username, display_name="Administrador",
+                        password_hash=hash_password(password),
+                        role_id=roles["admin"].id))
+            if generated:
+                print(f"[auth] Admin inicial -> usuario: {username}  contraseña: {password}",
+                      flush=True)
+        db.commit()
+
+
+# --- dependencias ---
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> Optional[User]:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+    if not token:
+        return None
+    sess = db.get(UserSession, _token_hash(token))
+    if not sess or sess.expires_at < _now():
+        return None
+    user = sess.user
+    return user if user and user.is_active else None
+
+
+def require_auth(user: Optional[User] = Depends(get_current_user)) -> Optional[User]:
+    """401 solo si AUTH_REQUIRED=1; si no, deja pasar."""
+    if AUTH_REQUIRED and user is None:
+        raise HTTPException(401, "Autenticación requerida")
+    return user
+
+
+def _public(user: User) -> dict:
+    return {"username": user.username, "display_name": user.display_name,
+            "role": user.role.name}
+
+
+# --- rutas ---
+class LoginBody(BaseModel):
+    username: str
+    password: str
+
+
+@router.post("/login")
+def login(body: LoginBody, request: Request, response: Response,
+          db: Session = Depends(get_db)):
+    key = f"{request.client.host if request.client else '?'}|{body.username.lower()}"
+    _throttle(key)
+    user = db.scalar(select(User).where(func.lower(User.username) == body.username.strip().lower()))
+    ok = verify_password(body.password, user.password_hash if user else _DUMMY_HASH)
+    if not user or not ok or not user.is_active:
+        _throttle(key, add=True)
+        raise HTTPException(401, "Usuario o contraseña incorrectos")
+
+    db.execute(delete(UserSession).where(UserSession.expires_at < _now()))
+    token = secrets.token_urlsafe(48)
+    db.add(UserSession(token=_token_hash(token), user_id=user.id,
+                       expires_at=_now() + timedelta(days=SESSION_DAYS)))
+    db.commit()
+    response.set_cookie(COOKIE_NAME, token, httponly=True, samesite="lax",
+                        secure=COOKIE_SECURE, max_age=SESSION_DAYS * 86400, path="/")
+    return {"user": _public(user)}
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    token = request.cookies.get(COOKIE_NAME)
+    if token:
+        db.execute(delete(UserSession).where(UserSession.token == _token_hash(token)))
+        db.commit()
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"ok": True}
+
+
+@router.get("/status")
+def status(user: Optional[User] = Depends(get_current_user)):
+    return {"auth_required": AUTH_REQUIRED, "authenticated": user is not None,
+            "user": _public(user) if user else None}
+
+
+# --- Roles y Usuarios (Administración) ---
+import re
+
+MIN_PASSWORD = 8
+
+
+class RoleCreateBody(BaseModel):
+    name: str
+    description: str = ""
+    permissions: list[str] = ["diagrams:read"]
+
+
+class UserCreateBody(BaseModel):
+    username: str
+    password: str
+    display_name: str = ""
+    role_name: str = "viewer"
+
+
+class UserPatchBody(BaseModel):
+    role_name: Optional[str] = None
+    is_active: Optional[bool] = None
+    password: Optional[str] = None
+
+
+def _perms(role: Role) -> list:
+    return json.loads(role.permissions or "[]")
+
+
+def _is_admin(user: User) -> bool:
+    return "*" in _perms(user.role)
+
+
+def _require_admin(user: Optional[User] = Depends(get_current_user)) -> User:
+    if user is None:
+        raise HTTPException(401, "Autenticación requerida")
+    if not _is_admin(user):
+        raise HTTPException(403, "Se requieren permisos de administrador")
+    return user
+
+
+def _other_active_admins(db: Session, exclude_id: int) -> int:
+    others = db.scalars(select(User).where(User.is_active.is_(True), User.id != exclude_id)).all()
+    return sum(1 for u in others if _is_admin(u))
+
+
+def _user_out(u: User) -> dict:
+    return {"id": u.id, "username": u.username, "display_name": u.display_name,
+            "role": u.role.name, "is_active": u.is_active}
+
+
+def _role_out(r: Role) -> dict:
+    return {"id": r.id, "name": r.name, "description": r.description,
+            "permissions": _perms(r), "is_system": r.is_system}
+
+
+@router.get("/admin/roles")
+def admin_list_roles(_a: User = Depends(_require_admin), db: Session = Depends(get_db)):
+    return {"roles": [_role_out(r) for r in db.scalars(select(Role).order_by(Role.id))]}
+
+
+@router.post("/admin/roles")
+def admin_create_role(body: RoleCreateBody, _a: User = Depends(_require_admin),
+                      db: Session = Depends(get_db)):
+    name = body.name.strip().lower()
+    if not re.fullmatch(r"[a-z0-9_-]{2,32}", name):
+        raise HTTPException(400, "Nombre de rol inválido (2-32 caracteres: a-z, 0-9, _ -)")
+    if db.scalar(select(Role).where(Role.name == name)):
+        raise HTTPException(400, "Ese rol ya existe")
+    perms = sorted({x.strip() for x in body.permissions if x.strip()})
+    if "*" in perms:
+        raise HTTPException(400, "El permiso '*' está reservado al rol admin")
+    role = Role(name=name, description=body.description.strip(),
+                permissions=json.dumps(perms), is_system=False)
+    db.add(role)
+    db.commit()
+    db.refresh(role)
+    return {"role": _role_out(role)}
+
+
+@router.get("/admin/users")
+def admin_list_users(_a: User = Depends(_require_admin), db: Session = Depends(get_db)):
+    return {"users": [_user_out(u) for u in db.scalars(select(User).order_by(User.id))]}
+
+
+@router.post("/admin/users")
+def admin_create_user(body: UserCreateBody, _a: User = Depends(_require_admin),
+                      db: Session = Depends(get_db)):
+    username = body.username.strip().lower()
+    if not re.fullmatch(r"[a-z0-9_.@-]{3,64}", username):
+        raise HTTPException(400, "Usuario inválido (3-64 caracteres: a-z, 0-9, _ . @ -)")
+    if len(body.password) < MIN_PASSWORD:
+        raise HTTPException(400, f"Contraseña mínimo {MIN_PASSWORD} caracteres")
+    if db.scalar(select(User).where(func.lower(User.username) == username)):
+        raise HTTPException(400, "Ese usuario ya existe")
+    role = db.scalar(select(Role).where(Role.name == body.role_name.strip().lower()))
+    if not role:
+        raise HTTPException(400, "El rol indicado no existe")
+    user = User(username=username, display_name=(body.display_name or username).strip(),
+                password_hash=hash_password(body.password), role_id=role.id, is_active=True)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"user": _user_out(user)}
+
+
+@router.patch("/admin/users/{user_id}")
+def admin_patch_user(user_id: int, body: UserPatchBody, _a: User = Depends(_require_admin),
+                     db: Session = Depends(get_db)):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(404, "Usuario no encontrado")
+
+    new_role = None
+    if body.role_name is not None:
+        new_role = db.scalar(select(Role).where(Role.name == body.role_name.strip().lower()))
+        if not new_role:
+            raise HTTPException(400, "El rol indicado no existe")
+    if body.password is not None and len(body.password) < MIN_PASSWORD:
+        raise HTTPException(400, f"Contraseña mínimo {MIN_PASSWORD} caracteres")
+
+    stays_admin = _is_admin(user) if new_role is None else "*" in _perms(new_role)
+    if body.is_active is False:
+        stays_admin = False
+    if _is_admin(user) and not stays_admin and not _other_active_admins(db, user.id):
+        raise HTTPException(400, "No puedes dejar el sistema sin un administrador activo")
+
+    if new_role:
+        user.role_id = new_role.id
+    if body.is_active is not None:
+        user.is_active = body.is_active
+    if body.password:
+        user.password_hash = hash_password(body.password)
+    if body.is_active is False or body.password:
+        db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    db.commit()
+    db.refresh(user)
+    return {"user": _user_out(user)}
+
+
+def has_valid_session(request: Request) -> bool:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return False
+    with SessionLocal() as db:
+        s = db.get(UserSession, _token_hash(token))
+        return bool(s and s.expires_at >= _now() and s.user and s.user.is_active)
+
+
+def has_valid_session(request: Request) -> bool:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return False
+    with SessionLocal() as db:
+        s = db.get(UserSession, _token_hash(token))
+        return bool(s and s.expires_at >= _now() and s.user and s.user.is_active)
