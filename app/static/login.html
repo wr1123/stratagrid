@@ -3,51 +3,503 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>StrataGrid · Acceso</title>
+<title>StrataGrid · Estudio de Arquitectura Cloud</title>
 <link rel="icon" href="/favicon.svg">
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --bg: #070b14;
+    --panel: rgba(15, 22, 36, 0.86);
+    --card: #111827;
+    --border: rgba(56, 189, 248, 0.18);
+    --border-soft: rgba(148, 163, 184, 0.16);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --emerald: #10b981;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-         background: #0f1117; color: #e6e8ee; font: 15px system-ui, sans-serif; padding: 16px; }
-  .card { width: min(410px, 94vw); background: #181b24; border: 1px solid #2a2f3d;
-          border-radius: 14px; padding: 26px; display: grid; gap: 16px;
-          box-shadow: 0 20px 50px rgba(0,0,0,.45); }
-  h1 { margin: 0; font-size: 21px; }
-  .sub { margin: -10px 0 0; font-size: 13px; color: #8c96ab; line-height: 1.4; }
-  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #0f1117;
-          padding: 4px; border-radius: 10px; border: 1px solid #252a38; }
-  .tabs button { padding: 8px 10px; border: 0; border-radius: 7px; background: transparent;
-                 color: #9aa3b5; font-size: 14px; cursor: pointer; font-weight: 500; }
-  .tabs button.on { background: #26314a; color: #fff; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 15% 20%, rgba(56, 189, 248, 0.14), transparent 42%),
+      radial-gradient(circle at 85% 80%, rgba(16, 185, 129, 0.12), transparent 45%),
+      radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.14), transparent 50%),
+      var(--bg);
+    color: var(--text);
+    font: 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .shell {
+    width: min(1160px, 100%);
+    display: grid;
+    grid-template-columns: 1.25fr 0.95fr;
+    gap: 24px;
+    align-items: stretch;
+  }
+  .showcase {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 20px;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(14px);
+    position: relative;
+    overflow: hidden;
+  }
+  .showcase::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(56, 189, 248, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(56, 189, 248, 0.05) 1px, transparent 1px);
+    background-size: 28px 28px;
+    pointer-events: none;
+  }
+  .brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    position: relative;
+    z-index: 1;
+  }
+  .brand-id {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-logo {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(56, 189, 248, 0.25);
+  }
+  .brand-name {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+    color: #f8fafc;
+  }
+  .brand-tag {
+    font-size: 12px;
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .ver-pill {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    color: #6ee7b7;
+  }
+  .hero-copy {
+    position: relative;
+    z-index: 1;
+  }
+  .hero-copy h2 {
+    margin: 0 0 8px;
+    font-size: clamp(22px, 2.5vw, 29px);
+    line-height: 1.2;
+    letter-spacing: -0.4px;
+    background: linear-gradient(120deg, #f8fafc 10%, #7dd3fc 55%, #6ee7b7 95%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .hero-copy p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.55;
+    max-width: 54ch;
+  }
+  .arch-stage {
+    position: relative;
+    z-index: 1;
+    background: #090e1a;
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 16px;
+    padding: 14px;
+    box-shadow: inset 0 0 36px rgba(2, 6, 23, 0.85);
+  }
+  .arch-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .arch-dots {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .arch-dots span {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #334155;
+  }
+  .arch-dots span:nth-child(1) { background: #ef4444; }
+  .arch-dots span:nth-child(2) { background: #f59e0b; }
+  .arch-dots span:nth-child(3) { background: #10b981; }
+  .arch-switcher {
+    display: inline-flex;
+    gap: 4px;
+    background: #0f172a;
+    border: 1px solid #1e293b;
+    padding: 3px;
+    border-radius: 9px;
+  }
+  .arch-switcher button {
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .arch-switcher button.on {
+    background: linear-gradient(135deg, #0284c7, #4f46e5);
+    color: #fff;
+  }
+  #archSvgHost svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: 10px;
+  }
+  .flow-line {
+    stroke-dasharray: 6 6;
+    animation: flowDash 1.4s linear infinite;
+  }
+  @keyframes flowDash {
+    to { stroke-dashoffset: -24; }
+  }
+  .feat-strip {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .feat-item {
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid var(--border-soft);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+  .feat-item strong {
+    display: block;
+    font-size: 12.5px;
+    color: #e2e8f0;
+    margin-bottom: 2px;
+  }
+  .feat-item span {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .auth-col {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .card {
+    width: 100%;
+    background: var(--panel);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 22px;
+    padding: 30px 28px;
+    display: grid;
+    gap: 16px;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(14px);
+  }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -0.3px; color: #f8fafc; }
+  .sub { margin: -8px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    background: #090e1a;
+    padding: 4px;
+    border-radius: 11px;
+    border: 1px solid #1e293b;
+  }
+  .tabs button {
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 13.5px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: 0.15s;
+  }
+  .tabs button.on {
+    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35);
+  }
   form { display: grid; gap: 13px; }
-  label { display: grid; gap: 6px; font-size: 13px; color: #9aa3b5; }
+  label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; color: #cbd5e1; }
   .pw-wrap { position: relative; display: flex; align-items: center; }
   .pw-wrap input { padding-right: 40px; }
-  .eye { position: absolute; right: 6px; background: transparent; border: 0; color: #8c96ab;
-         cursor: pointer; padding: 4px 6px; font-size: 15px; border-radius: 6px; }
-  .eye:hover { color: #e6e8ee; background: #222736; }
-  input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #2a2f3d;
-          background: #0f1117; color: inherit; font-size: 16px; }
-  input:focus { outline: 2px solid #4f7cff; border-color: transparent; }
-  button.primary { padding: 11px; border: 0; border-radius: 8px; background: #4f7cff;
-                   color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
-  button.primary:hover { background: #3f6cf0; }
-  button.primary:disabled { opacity: .6; cursor: wait; }
-  button.link { background: none; border: 0; color: #7ea1ff; font-size: 13px; cursor: pointer; padding: 0; text-align: left; }
+  .eye {
+    position: absolute;
+    right: 6px;
+    background: transparent;
+    border: 0;
+    color: #8c96ab;
+    cursor: pointer;
+    padding: 4px 6px;
+    font-size: 15px;
+    border-radius: 6px;
+  }
+  .eye:hover { color: #e6e8ee; background: #1e293b; }
+  input {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid #263248;
+    background: #090e1a;
+    color: #f8fafc;
+    font-size: 15px;
+    transition: 0.15s;
+  }
+  input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+  }
+  button.primary {
+    padding: 11px 14px;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #2563eb 0%, #0ea5e9 55%, #10b981 100%);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(14, 165, 233, 0.28);
+    transition: 0.15s;
+  }
+  button.primary:hover { filter: brightness(1.07); }
+  button.primary:disabled { opacity: 0.6; cursor: wait; }
+  button.link {
+    background: none;
+    border: 0;
+    color: #7dd3fc;
+    font-size: 13px;
+    cursor: pointer;
+    padding: 0;
+    text-align: left;
+  }
   button.link:hover { text-decoration: underline; }
-  .err { color: #ff6b6b; font-size: 13px; min-height: 1.2em; }
-  .ok { color: #6ee7b7; font-size: 13px; background: rgba(16,185,129,.12); border: 1px solid rgba(110,231,183,.3); padding: 10px 12px; border-radius: 8px; }
-  .hint { color: #7f899e; font-size: 12px; line-height: 1.4; }
-  label.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-  label.chk input { width: auto; padding: 0; }
-  a { color: #7ea1ff; text-decoration: none; }
+  .err { color: #fca5a5; font-size: 13px; min-height: 1.2em; }
+  .ok {
+    color: #6ee7b7;
+    font-size: 13px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(110, 231, 183, 0.3);
+    padding: 10px 12px;
+    border-radius: 10px;
+  }
+  .hint { color: #94a3b8; font-size: 12px; line-height: 1.45; }
+  label.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #94a3b8; font-weight: 400; }
+  label.chk input { width: auto; padding: 0; accent-color: #10b981; }
+  a { color: #7dd3fc; text-decoration: none; }
   a:hover { text-decoration: underline; }
+  @media (max-width: 920px) {
+    .shell { grid-template-columns: 1fr; max-width: 480px; }
+    .feat-strip { grid-template-columns: 1fr; }
+    .showcase { padding: 20px; }
+  }
 </style>
 </head>
 <body>
-<div id="app"></div>
+<div class="shell">
+  <section class="showcase" aria-label="Vista previa de arquitectura StrataGrid">
+    <div class="brand-row">
+      <div class="brand-id">
+        <img src="/favicon.svg" alt="StrataGrid" class="brand-logo">
+        <div>
+          <div class="brand-name">StrataGrid</div>
+          <div class="brand-tag">Arquitectura Cloud, Datos & DevOps</div>
+        </div>
+      </div>
+      <span class="ver-pill">v1.13.0</span>
+    </div>
+
+    <div class="hero-copy">
+      <h2>Diseña topologías técnicas vivas en segundos</h2>
+      <p>Modela infraestructuras cloud, pipelines Medallion y clústeres Kubernetes a partir de código o arrastrando componentes con exportación vectorial lista para producción.</p>
+    </div>
+
+    <div class="arch-stage">
+      <div class="arch-bar">
+        <div class="arch-dots"><span></span><span></span><span></span></div>
+        <div class="arch-switcher" role="tablist">
+          <button type="button" class="on" data-arch="cloud">☁️ Cloud API</button>
+          <button type="button" data-arch="lakehouse">🏛️ Lakehouse</button>
+          <button type="button" data-arch="k8s">☸ Kubernetes</button>
+        </div>
+      </div>
+      <div id="archSvgHost"></div>
+    </div>
+
+    <div class="feat-strip">
+      <div class="feat-item">
+        <strong>⚡ Importación Instantánea</strong>
+        <span>Docker Compose, Mermaid, K8s y SQL DDL</span>
+      </div>
+      <div class="feat-item">
+        <strong>🎨 Exportación Vectorial</strong>
+        <span>SVG limpio, HTML embebible, PNG HD y Draw.io</span>
+      </div>
+      <div class="feat-item">
+        <strong>🔐 Espacios Privados</strong>
+        <span>Control de roles, sesiones y verificación dual</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="auth-col">
+    <div id="app" style="width:100%"></div>
+  </section>
+</div>
+
 <script>
+const ARCH_DIAGRAMS = {
+  cloud: `<svg viewBox="0 0 540 235" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="gNode" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#162136"/><stop offset="100%" stop-color="#0f172a"/>
+      </linearGradient>
+    </defs>
+    <rect x="14" y="16" width="512" height="203" rx="14" fill="rgba(15,23,42,0.55)" stroke="#1e293b" stroke-dasharray="4 4"/>
+    <text x="28" y="36" fill="#64748b" font-size="10.5" font-weight="700" font-family="system-ui">VPC PRODUCCIÓN · ALTA DISPONIBILIDAD</text>
+    <path d="M126 118 L186 118" stroke="#38bdf8" stroke-width="2" class="flow-line"/>
+    <path d="M294 102 L366 72" stroke="#818cf8" stroke-width="2" class="flow-line"/>
+    <path d="M294 134 L366 164" stroke="#10b981" stroke-width="2" class="flow-line"/>
+    <g transform="translate(24,84)">
+      <rect width="102" height="68" rx="12" fill="url(#gNode)" stroke="#38bdf8" stroke-width="1.5"/>
+      <text x="51" y="30" text-anchor="middle" fill="#38bdf8" font-size="16">🌐</text>
+      <text x="51" y="48" text-anchor="middle" fill="#f8fafc" font-size="11.5" font-weight="700" font-family="system-ui">Edge WAF</text>
+      <text x="51" y="61" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="system-ui">TLS 1.3 · CDN</text>
+    </g>
+    <g transform="translate(186,84)">
+      <rect width="108" height="68" rx="12" fill="url(#gNode)" stroke="#818cf8" stroke-width="1.5"/>
+      <text x="54" y="30" text-anchor="middle" fill="#818cf8" font-size="16">⚡</text>
+      <text x="54" y="48" text-anchor="middle" fill="#f8fafc" font-size="11.5" font-weight="700" font-family="system-ui">FastAPI Core</text>
+      <text x="54" y="61" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="system-ui">REST · Auth JWT</text>
+    </g>
+    <g transform="translate(366,42)">
+      <rect width="138" height="60" rx="12" fill="url(#gNode)" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="24" y="35" fill="#38bdf8" font-size="17">🐘</text>
+      <text x="46" y="29" fill="#f8fafc" font-size="11.5" font-weight="700" font-family="system-ui">PostgreSQL 16</text>
+      <text x="46" y="44" fill="#94a3b8" font-size="9.5" font-family="system-ui">Primary + Replica</text>
+    </g>
+    <g transform="translate(366,134)">
+      <rect width="138" height="60" rx="12" fill="url(#gNode)" stroke="#10b981" stroke-width="1.4"/>
+      <text x="24" y="35" fill="#10b981" font-size="17">🧠</text>
+      <text x="46" y="29" fill="#f8fafc" font-size="11.5" font-weight="700" font-family="system-ui">Redis + Vector</text>
+      <text x="46" y="44" fill="#94a3b8" font-size="9.5" font-family="system-ui">Cache & Embeddings</text>
+    </g>
+  </svg>`,
+  lakehouse: `<svg viewBox="0 0 540 235" xmlns="http://www.w3.org/2000/svg">
+    <rect x="14" y="16" width="512" height="203" rx="14" fill="rgba(15,23,42,0.55)" stroke="#1e293b" stroke-dasharray="4 4"/>
+    <text x="28" y="36" fill="#64748b" font-size="10.5" font-weight="700" font-family="system-ui">ARQUITECTURA MEDALLION · DATA LAKEHOUSE</text>
+    <path d="M134 120 L166 120" stroke="#f59e0b" stroke-width="2" class="flow-line"/>
+    <path d="M266 120 L298 120" stroke="#38bdf8" stroke-width="2" class="flow-line"/>
+    <path d="M398 120 L428 120" stroke="#10b981" stroke-width="2" class="flow-line"/>
+    <g transform="translate(24,78)">
+      <rect width="110" height="84" rx="12" fill="#131c2e" stroke="#f59e0b" stroke-width="1.5"/>
+      <text x="55" y="28" text-anchor="middle" font-size="16">🥉</text>
+      <text x="55" y="48" text-anchor="middle" fill="#fcd34d" font-size="11.5" font-weight="700" font-family="system-ui">Bronze Raw</text>
+      <text x="55" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="system-ui">Kafka · CDC · S3</text>
+    </g>
+    <g transform="translate(166,78)">
+      <rect width="100" height="84" rx="12" fill="#131c2e" stroke="#94a3b8" stroke-width="1.5"/>
+      <text x="50" y="28" text-anchor="middle" font-size="16">🥈</text>
+      <text x="50" y="48" text-anchor="middle" fill="#e2e8f0" font-size="11.5" font-weight="700" font-family="system-ui">Silver Clean</text>
+      <text x="50" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="system-ui">dbt · PySpark</text>
+    </g>
+    <g transform="translate(298,78)">
+      <rect width="100" height="84" rx="12" fill="#131c2e" stroke="#38bdf8" stroke-width="1.5"/>
+      <text x="50" y="28" text-anchor="middle" font-size="16">🥇</text>
+      <text x="50" y="48" text-anchor="middle" fill="#7dd3fc" font-size="11.5" font-weight="700" font-family="system-ui">Gold Marts</text>
+      <text x="50" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="system-ui">DuckDB · Parquet</text>
+    </g>
+    <g transform="translate(428,78)">
+      <rect width="88" height="84" rx="12" fill="#131c2e" stroke="#10b981" stroke-width="1.5"/>
+      <text x="44" y="28" text-anchor="middle" font-size="16">📊</text>
+      <text x="44" y="48" text-anchor="middle" fill="#6ee7b7" font-size="11.5" font-weight="700" font-family="system-ui">BI & ML</text>
+      <text x="44" y="64" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="system-ui">Dashboards</text>
+    </g>
+  </svg>`,
+  k8s: `<svg viewBox="0 0 540 235" xmlns="http://www.w3.org/2000/svg">
+    <rect x="14" y="16" width="512" height="203" rx="14" fill="rgba(15,23,42,0.55)" stroke="#1e293b" stroke-dasharray="4 4"/>
+    <text x="28" y="36" fill="#64748b" font-size="10.5" font-weight="700" font-family="system-ui">CLÚSTER KUBERNETES · GITOPS & TELEMETRÍA</text>
+    <path d="M132 118 L188 118" stroke="#38bdf8" stroke-width="2" class="flow-line"/>
+    <path d="M312 100 L372 74" stroke="#818cf8" stroke-width="2" class="flow-line"/>
+    <path d="M312 136 L372 162" stroke="#10b981" stroke-width="2" class="flow-line"/>
+    <g transform="translate(24,84)">
+      <rect width="108" height="68" rx="12" fill="#131c2e" stroke="#38bdf8" stroke-width="1.5"/>
+      <text x="54" y="30" text-anchor="middle" font-size="16">🔀</text>
+      <text x="54" y="48" text-anchor="middle" fill="#f8fafc" font-size="11.5" font-weight="700" font-family="system-ui">Ingress NGINX</text>
+      <text x="54" y="61" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="system-ui">Cert-Manager</text>
+    </g>
+    <g transform="translate(188,80)">
+      <rect width="124" height="76" rx="12" fill="#131c2e" stroke="#818cf8" stroke-width="1.5"/>
+      <text x="62" y="30" text-anchor="middle" font-size="16">☸️</text>
+      <text x="62" y="49" text-anchor="middle" fill="#f8fafc" font-size="11.5" font-weight="700" font-family="system-ui">Worker Pods (x4)</text>
+      <text x="62" y="63" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="system-ui">HPA Autoscale</text>
+    </g>
+    <g transform="translate(372,42)">
+      <rect width="134" height="60" rx="12" fill="#131c2e" stroke="#f59e0b" stroke-width="1.4"/>
+      <text x="22" y="35" font-size="16">📈</text>
+      <text x="44" y="29" fill="#f8fafc" font-size="11.5" font-weight="700" font-family="system-ui">Prometheus</text>
+      <text x="44" y="44" fill="#94a3b8" font-size="9.5" font-family="system-ui">Métricas & Alertas</text>
+    </g>
+    <g transform="translate(372,134)">
+      <rect width="134" height="60" rx="12" fill="#131c2e" stroke="#10b981" stroke-width="1.4"/>
+      <text x="22" y="35" font-size="16">🚀</text>
+      <text x="44" y="29" fill="#f8fafc" font-size="11.5" font-weight="700" font-family="system-ui">ArgoCD Sync</text>
+      <text x="44" y="44" fill="#94a3b8" font-size="9.5" font-family="system-ui">Deploy Continuo</text>
+    </g>
+  </svg>`
+};
+
+const archHost = document.getElementById("archSvgHost");
+function renderArch(key) {
+  archHost.innerHTML = ARCH_DIAGRAMS[key] || ARCH_DIAGRAMS.cloud;
+  document.querySelectorAll(".arch-switcher button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.arch === key);
+  });
+}
+document.querySelectorAll(".arch-switcher button").forEach((b) => {
+  b.onclick = () => renderArch(b.dataset.arch);
+});
+renderArch("cloud");
+
 const app = document.getElementById("app");
 const EYE = '<button type="button" class="eye" aria-label="Mostrar contraseña">👁</button>';
 const params = new URLSearchParams(location.search);
@@ -80,8 +532,10 @@ function showAuth(allowSignup, mode) {
   const isReg = allowSignup && mode === "register";
   app.innerHTML = `
     <div class="card">
-      <h1>StrataGrid</h1>
-      <p class="sub">${isReg ? "Crea tu cuenta y verifica tu correo electrónico" : "Inicia sesión para continuar"}</p>
+      <div>
+        <h1>${isReg ? "Crear cuenta" : "Bienvenido de nuevo"}</h1>
+        <p class="sub" style="margin-top:4px">${isReg ? "Regístrate y verifica tu correo para abrir tu espacio de trabajo" : "Inicia sesión en tu estudio de arquitectura"}</p>
+      </div>
       ${banner ? `<div class="ok" id="ban"></div>` : ""}
       ${allowSignup ? `<div class="tabs">
         <button type="button" id="tLogin" class="${isReg ? "" : "on"}">Iniciar sesión</button>
@@ -90,7 +544,7 @@ function showAuth(allowSignup, mode) {
       ${isReg ? `<form id="fReg">
         <label>Usuario <input name="u" autocomplete="username" placeholder="ej. ana.gomez" minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]{3,32}" required></label>
         <label>Correo electrónico <input name="e" type="email" autocomplete="email" placeholder="ana@ejemplo.com" maxlength="160" required></label>
-        <label>Nombre visible (opcional) <input name="n" autocomplete="name" placeholder="ej. Ana Gómez" maxlength="80"></label>
+        <label>Nombre completo <input name="n" autocomplete="name" placeholder="ej. Ana Gómez" minlength="2" maxlength="80" required></label>
         <label>Contraseña (mínimo 8 caracteres) <span class="pw-wrap"><input name="p" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>${EYE}</span></label>
         <label>Confirmar contraseña <span class="pw-wrap"><input name="p2" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>${EYE}</span></label>
         <div class="hint">Te enviaremos un <b>código de 6 dígitos</b> (10 min) y un enlace (30 min) para verificar tu correo (rol <b>editor</b>).</div>
@@ -98,11 +552,11 @@ function showAuth(allowSignup, mode) {
         <div class="ok" id="regOk" style="display:none"></div>
         <button class="primary" type="submit">Crear cuenta</button>
       </form>` : `<form id="fLogin">
-        <label>Usuario <input name="u" autocomplete="username" required></label>
-        <label>Contraseña <span class="pw-wrap"><input name="p" type="password" autocomplete="current-password" required>${EYE}</span></label>
+        <label>Usuario o correo <input name="u" autocomplete="username" placeholder="usuario o correo@dominio.com" required></label>
+        <label>Contraseña <span class="pw-wrap"><input name="p" type="password" autocomplete="current-password" placeholder="••••••••" required>${EYE}</span></label>
         <label class="chk"><input type="checkbox" name="r"> Mantener sesión iniciada</label>
         <div class="err" id="err"></div>
-        <div id="verifyBox" style="display:none;gap:8px;background:#0f1422;border:1px solid #27324b;border-radius:10px;padding:12px;margin:6px 0">
+        <div id="verifyBox" style="display:none;gap:8px;background:#090e1a;border:1px solid #263248;border-radius:12px;padding:12px;margin:2px 0">
           <div style="font-size:12.5px;color:#cbd5e1">Ingresa el <b>código de 6 dígitos</b> enviado a tu correo (válido 10 min) o usa el enlace del mensaje:</div>
           <div style="display:flex;gap:8px;align-items:center">
             <input id="vCodeInp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"
@@ -111,7 +565,7 @@ function showAuth(allowSignup, mode) {
           </div>
           <button type="button" class="link" id="resendBtn" style="text-align:left">Reenviar correo de verificación</button>
         </div>
-        <button class="primary" type="submit">Entrar</button>
+        <button class="primary" type="submit">Entrar al estudio →</button>
       </form>`}
     </div>`;
 
@@ -255,10 +709,17 @@ function showAuth(allowSignup, mode) {
 
 function showSession(user) {
   app.innerHTML = `<div class="card">
-    <h1 id="hi"></h1>
-    <div class="sub">Rol: <b id="rl"></b></div>
-    <a href="/">Ir al editor →</a>
-    <button class="primary" id="out">Cerrar sesión</button>
+    <div style="display:flex;align-items:center;gap:12px">
+      <div style="width:44px;height:44px;border-radius:50%;background:#1e293b;border:2px solid #38bdf8;display:flex;align-items:center;justify-content:center;font-weight:800;overflow:hidden">
+        ${user.avatar_url ? `<img src="${user.avatar_url}" alt="" style="width:100%;height:100%;object-fit:cover">` : (user.display_name || user.username || "SG").slice(0, 2).toUpperCase()}
+      </div>
+      <div>
+        <h1 id="hi" style="font-size:19px"></h1>
+        <div class="sub" style="margin-top:2px">Rol activo: <b id="rl" style="color:#38bdf8"></b></div>
+      </div>
+    </div>
+    <a href="/" style="display:inline-flex;align-items:center;justify-content:center;padding:11px;border-radius:10px;background:linear-gradient(90deg,#2563eb,#10b981);color:#fff;font-weight:700;text-decoration:none">Abrir estudio de diagramas →</a>
+    <button class="primary" id="out" style="background:#1e293b;box-shadow:none;border:1px solid #334155">Cerrar sesión</button>
   </div>`;
   document.getElementById("hi").textContent = "Hola, " + (user.display_name || user.username);
   document.getElementById("rl").textContent = user.role;

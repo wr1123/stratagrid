@@ -1944,7 +1944,7 @@ applyViewport();
 
 // --- Control unificado de modales (Cerrar con ✕ / fondo / Esc + Limpiar código) ---
 (() => {
-  const modalIds = ["composeModal", "mermaidModal", "exportModal", "openModal", "shareModal"];
+  const modalIds = ["composeModal", "mermaidModal", "exportModal", "openModal", "shareModal", "k8sSqlModal", "cmdPaletteModal"];
   const closeModal = (id) => document.getElementById(id)?.classList.add("hidden");
   const closeAllModals = () => modalIds.forEach(closeModal);
 
