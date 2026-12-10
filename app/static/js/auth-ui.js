@@ -97,6 +97,11 @@
         },
       });
       box.appendChild(pwBtn);
+      const delBtn = document.createElement("button");
+      delBtn.type = "button"; delBtn.className = "btn-ghost"; delBtn.textContent = "Eliminar cuenta";
+      delBtn.title = "Eliminar mi cuenta permanentemente";
+      delBtn.onclick = openDeleteAccountModal;
+      box.appendChild(delBtn);
       const out = document.createElement("button");
       out.type = "button"; out.className = "btn-ghost"; out.textContent = "Salir";
       out.onclick = async () => { await fetch("/api/auth/logout", { method: "POST" }); location.reload(); };
@@ -149,7 +154,7 @@
         ${users.map((u) => `<tr data-id="${u.id}"><td>${esc(u.username)}<br><small>${esc(u.display_name)}</small></td>
           <td><select class="role">${opts(u.role)}</select></td>
           <td><input type="checkbox" class="act" ${u.is_active ? "checked" : ""}></td>
-          <td><button type="button" class="pw">Cambiar clave</button></td></tr>`).join("")}</table>
+          <td><button type="button" class="pw">Cambiar clave</button> <button type="button" class="del">Eliminar</button></td></tr>`).join("")}</table>
         <b>Nuevo usuario</b>
         <div class="sgx-row">
           <input id="nu" placeholder="usuario"><input id="nn" placeholder="nombre (opcional)">
@@ -166,6 +171,15 @@
         };
         tr.querySelector(".role").onchange = (e) => patch({ role_name: e.target.value }, "Rol actualizado");
         tr.querySelector(".act").onchange = (e) => patch({ is_active: e.target.checked }, "Estado actualizado");
+        tr.querySelector(".del").onclick = async () => {
+          const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
+          if (!window.confirm(`¿Eliminar permanentemente la cuenta "${uname}" y sus diagramas?`)) return;
+          try {
+            await api("/api/auth/admin/users/" + id, { method: "DELETE" });
+            await render();
+            say("Usuario eliminado", true);
+          } catch (e) { await render(); say(e.message, false); }
+        };
         tr.querySelector(".pw").onclick = () => {
           const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
           openPasswordModal({
@@ -319,6 +333,74 @@
     document.body.appendChild(ov);
     const first = ov.querySelector("input");
     if (first) first.focus();
+  }
+
+  
+  function openDeleteAccountModal() {
+    const ov = document.createElement("div");
+    ov.className = "sgx-pw-ov";
+    ov.innerHTML = `
+      <div class="sgx-pw-card" role="dialog" aria-modal="true">
+        <div class="sgx-pw-head">
+          <h3>🗑️ Eliminar mi cuenta</h3>
+          <button type="button" class="sgx-pw-btn" id="sgxDelClose" style="padding:4px 9px">✕</button>
+        </div>
+        <p class="sgx-pw-sub">Esta acción es permanente: eliminará tu usuario, tus sesiones y tus diagramas o borradores guardados en tu espacio.</p>
+        <form class="sgx-pw-form" id="sgxDelForm">
+          <label>Confirma tu contraseña actual
+            <div class="sgx-pw-wrap">
+              <input name="pw" type="password" autocomplete="current-password" required autofocus>
+              <button type="button" class="sgx-pw-eye" aria-label="Mostrar">👁</button>
+            </div>
+          </label>
+          <label style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;color:#e6e8ee">
+            <input type="checkbox" name="ok" required style="width:auto"> Entiendo que se borrará mi cuenta de forma permanente
+          </label>
+          <div class="sgx-pw-err" id="sgxDelMsg"></div>
+          <div class="sgx-pw-actions">
+            <button type="button" class="sgx-pw-btn" id="sgxDelCancel">Cancelar</button>
+            <button type="submit" class="sgx-pw-btn primary" id="sgxDelBtn" style="background:#b91c1c;border-color:#b91c1c">Eliminar cuenta</button>
+          </div>
+        </form>
+      </div>`;
+
+    const close = () => { document.removeEventListener("keydown", onKey); ov.remove(); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    ov.querySelector("#sgxDelClose").onclick = close;
+    ov.querySelector("#sgxDelCancel").onclick = close;
+    ov.querySelectorAll(".sgx-pw-eye").forEach((b) => {
+      b.onclick = () => {
+        const inp = b.previousElementSibling;
+        const show = inp.type === "password";
+        inp.type = show ? "text" : "password";
+        b.textContent = show ? "🙈" : "👁";
+      };
+    });
+
+    ov.querySelector("#sgxDelForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const msg = ov.querySelector("#sgxDelMsg");
+      const btn = ov.querySelector("#sgxDelBtn");
+      msg.textContent = "";
+      btn.disabled = true;
+      try {
+        await api("/api/auth/delete-account", {
+          method: "POST",
+          body: JSON.stringify({ password: f.pw.value }),
+        });
+        location.href = "/login";
+      } catch (err) {
+        msg.textContent = err.message || "No se pudo eliminar la cuenta";
+        btn.disabled = false;
+      }
+    };
+
+    document.body.appendChild(ov);
+    const inp = ov.querySelector('input[name="pw"]');
+    if (inp) inp.focus();
   }
 
   document.addEventListener("DOMContentLoaded", initUserChip);

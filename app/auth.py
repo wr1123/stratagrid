@@ -243,6 +243,50 @@ def _is_admin(user: User) -> bool:
     return "*" in _perms(user.role)
 
 
+def _other_active_admins(db: Session, exclude_user_id: int) -> bool:
+    admins = db.scalars(select(User).where(User.id != exclude_user_id, User.is_active.is_(True))).all()
+    return any(_is_admin(u) for u in admins)
+
+
+def _cleanup_user_data(user_id: int) -> None:
+    import shutil
+    from app.db import DATA_DIR
+
+    for sub in ("diagrams", "sessions"):
+        target = (DATA_DIR / sub / str(user_id)).resolve()
+        base = (DATA_DIR / sub).resolve()
+        if target != base and str(target).startswith(str(base) + "/") and target.exists():
+            shutil.rmtree(target, ignore_errors=True)
+
+
+class DeleteAccountBody(BaseModel):
+    password: str
+
+
+@router.post("/delete-account")
+def delete_own_account(body: DeleteAccountBody, response: Response,
+                       user: Optional[User] = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    if not AUTH_REQUIRED:
+        raise HTTPException(400, "Activa AUTH_REQUIRED=1 para gestionar cuentas")
+    if user is None:
+        raise HTTPException(401, "Autenticación requerida")
+    if not verify_password(body.password, user.password_hash):
+        raise HTTPException(400, "Contraseña incorrecta")
+    if _is_admin(user) and not _other_active_admins(db, user.id):
+        raise HTTPException(400, "No puedes eliminar el último administrador activo")
+
+    uid = user.id
+    db_user = db.get(User, uid)
+    if db_user:
+        db.execute(delete(UserSession).where(UserSession.user_id == uid))
+        db.delete(db_user)
+        db.commit()
+    _cleanup_user_data(uid)
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"deleted": True}
+
+
 class RegisterBody(BaseModel):
     username: str
     password: str
@@ -476,3 +520,20 @@ def require_perm(perm: str):
             raise HTTPException(403, "Tu rol no tiene permiso para esta acción")
         return user
     return dep
+
+
+@router.delete("/admin/users/{user_id}")
+def admin_delete_user(user_id: int, _a: User = Depends(_require_admin),
+                      db: Session = Depends(get_db)):
+    target = db.get(User, user_id)
+    if not target:
+        raise HTTPException(404, "Usuario no encontrado")
+    if _is_admin(target) and not _other_active_admins(db, target.id):
+        raise HTTPException(400, "No puedes eliminar el último administrador activo")
+
+    uid = target.id
+    db.execute(delete(UserSession).where(UserSession.user_id == uid))
+    db.delete(target)
+    db.commit()
+    _cleanup_user_data(uid)
+    return {"deleted": True, "id": uid}
