@@ -11,6 +11,13 @@ import {
   ensureArrowMarker,
 } from "./connectors.js";
 import { generateCleanSvg, generateHtmlSnippet, exportSvgToPng, generateMermaid, generateDrawioXml, exportSvgToPdf } from "./exporter.js";
+import { decodeStateFromHash, buildShareBundle } from "./share.js?v=18";
+
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const IS_EMBED = URL_PARAMS.get("embed") === "1" || URL_PARAMS.get("embed") === "true";
+if (IS_EMBED) {
+  document.body.classList.add("embed-mode");
+}
 
 const stage = document.getElementById("canvasStage");
 const svg = document.getElementById("diagramSvg");
@@ -541,7 +548,7 @@ function attachNodeInteractions(el, node) {
     let startPt = { x: 0, y: 0 };
     let startSize = { w: 0, h: 0 };
     resizeEl.addEventListener("pointerdown", (e) => {
-      if (node.locked) return;
+      if (IS_EMBED || node.locked) return;
       e.stopPropagation();
       resizing = true;
       startPt = screenToCanvas(e.clientX, e.clientY);
@@ -591,6 +598,7 @@ function attachNodeInteractions(el, node) {
       renderDiagram();
     }
 
+    if (IS_EMBED) return;
     if (node.locked) {
       showToast("🔒 Elemento bloqueado (desbloquéalo en Propiedades)");
       return;
@@ -1785,7 +1793,7 @@ applyViewport();
 
 // --- Control unificado de modales (Cerrar con ✕ / fondo / Esc + Limpiar código) ---
 (() => {
-  const modalIds = ["composeModal", "mermaidModal", "exportModal", "openModal"];
+  const modalIds = ["composeModal", "mermaidModal", "exportModal", "openModal", "shareModal"];
   const closeModal = (id) => document.getElementById(id)?.classList.add("hidden");
   const closeAllModals = () => modalIds.forEach(closeModal);
 
@@ -1833,4 +1841,180 @@ applyViewport();
     if (ta) { ta.value = ""; ta.focus(); }
     showToast("🧹 Código Mermaid limpiado");
   });
+})();
+
+
+// --- v1.3.0: Encuadre automático, Tooltips Embed, Modal Compartir e Inicialización desde URL ---
+function fitDiagramToViewport(padding = 48) {
+  if (!state.nodes.length) {
+    state.viewport = { x: 0, y: 0, scale: 1 };
+    applyViewport();
+    return;
+  }
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of state.nodes) {
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + n.width);
+    maxY = Math.max(maxY, n.y + n.height);
+  }
+  const bw = Math.max(120, maxX - minX);
+  const bh = Math.max(100, maxY - minY);
+  const scale = Math.min(
+    1.25,
+    Math.max(0.25, Math.min((rect.width - padding * 2) / bw, (rect.height - padding * 2) / bh))
+  );
+  state.viewport.scale = scale;
+  state.viewport.x = (rect.width - bw * scale) / 2 - minX * scale;
+  state.viewport.y = (rect.height - bh * scale) / 2 - minY * scale;
+  applyViewport();
+}
+
+document.getElementById("btnZoomFit")?.addEventListener("click", () => fitDiagramToViewport(48));
+
+// Tooltips interactivos en modo solo lectura (?embed=1)
+if (IS_EMBED) {
+  const tipEl = document.getElementById("embedTooltip");
+  svg.addEventListener("pointermove", (e) => {
+    if (!tipEl) return;
+    const nodeEl = e.target.closest?.(".diag-node");
+    if (!nodeEl) {
+      tipEl.classList.add("hidden");
+      return;
+    }
+    const n = state.nodes.find((item) => item.id === nodeEl.dataset.id);
+    if (!n) return;
+    tipEl.innerHTML = `<strong>${escapeHtml(n.title)}</strong>${n.subtitle ? `<small>${escapeHtml(n.subtitle)}</small>` : ""}`;
+    const r = stage.getBoundingClientRect();
+    tipEl.style.left = `${Math.min(r.width - 220, e.clientX - r.left + 14)}px`;
+    tipEl.style.top = `${Math.min(r.height - 64, e.clientY - r.top + 14)}px`;
+    tipEl.classList.remove("hidden");
+  });
+  svg.addEventListener("pointerleave", () => {
+    document.getElementById("embedTooltip")?.classList.add("hidden");
+  });
+}
+
+// Modal Compartir / Embeber
+(() => {
+  const shareModal = document.getElementById("shareModal");
+  const shareTheme = document.getElementById("shareThemeSelect");
+  const shareHeight = document.getElementById("shareIframeHeight");
+  const shareEditUrl = document.getElementById("shareEditUrl");
+  const shareEmbedUrl = document.getElementById("shareEmbedUrl");
+  const shareIframeCode = document.getElementById("shareIframeCode");
+  const shareSizeInfo = document.getElementById("shareSizeInfo");
+  const btnPreviewEmbed = document.getElementById("btnPreviewEmbed");
+
+  async function refreshShareLinks() {
+    try {
+      const bundle = await buildShareBundle(state, {
+        theme: shareTheme?.value || "auto",
+        height: shareHeight?.value || 520,
+      });
+      if (shareEditUrl) shareEditUrl.value = bundle.editUrl;
+      if (shareEmbedUrl) shareEmbedUrl.value = bundle.embedUrl;
+      if (shareIframeCode) shareIframeCode.value = bundle.iframeCode;
+      if (btnPreviewEmbed) btnPreviewEmbed.href = bundle.embedUrl;
+      if (shareSizeInfo) shareSizeInfo.textContent = `URL comprimida: ${bundle.length} caracteres`;
+    } catch (err) {
+      console.error("Error generando enlaces de compartir:", err);
+      if (shareSizeInfo) shareSizeInfo.textContent = "Error al generar enlace";
+      showToast("Error al generar enlace: " + (err?.message || err));
+    }
+  }
+
+  async function copyFromField(fieldEl, msg) {
+    if (!fieldEl || !fieldEl.value) {
+      showToast("No hay enlace generado todavía");
+      return;
+    }
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(fieldEl.value);
+        showToast(msg);
+        return;
+      }
+    } catch (_) {}
+    fieldEl.focus();
+    fieldEl.select();
+    fieldEl.setSelectionRange(0, fieldEl.value.length);
+    const ok = document.execCommand("copy");
+    showToast(ok ? msg : "Seleccionado: pulsa Ctrl/Cmd + C");
+  }
+
+  document.getElementById("btnShare")?.addEventListener("click", () => {
+    shareModal?.classList.remove("hidden");
+    refreshShareLinks();
+  });
+  document.getElementById("btnCloseShare")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    shareModal?.classList.add("hidden");
+  });
+  shareTheme?.addEventListener("change", refreshShareLinks);
+  shareHeight?.addEventListener("input", refreshShareLinks);
+
+  document.getElementById("btnCopyEditUrl")?.addEventListener("click", () =>
+    copyFromField(shareEditUrl, "✓ Enlace editable copiado")
+  );
+  document.getElementById("btnCopyEmbedUrl")?.addEventListener("click", () =>
+    copyFromField(shareEmbedUrl, "✓ Enlace solo lectura copiado")
+  );
+  document.getElementById("btnCopyIframe")?.addEventListener("click", () =>
+    copyFromField(shareIframeCode, "✓ Código <iframe> copiado")
+  );
+})();
+
+// Cargar automáticamente desde #data=... o ?id=... al iniciar
+(async () => {
+  const themeParam = URL_PARAMS.get("theme");
+  const idParam = URL_PARAMS.get("id");
+  const hashMatch = window.location.hash.match(/data=([^&]+)/);
+
+  let loaded = false;
+  if (hashMatch && hashMatch[1]) {
+    try {
+      const doc = await decodeStateFromHash(hashMatch[1]);
+      if (doc && Array.isArray(doc.nodes)) {
+        loadDocumentObject(doc);
+        loaded = true;
+      }
+    } catch (err) {
+      showToast("No se pudo leer el diagrama desde la URL");
+    }
+  } else if (idParam) {
+    try {
+      const res = await fetch(`/api/diagrams/${encodeURIComponent(idParam)}`);
+      if (res.ok) {
+        const doc = await res.json();
+        loadDocumentObject(doc);
+        loaded = true;
+      }
+    } catch (_) {}
+  }
+
+  if (themeParam === "dark" || themeParam === "light") {
+    setDiagramTheme(themeParam);
+  }
+
+  if (loaded) {
+    requestAnimationFrame(() => fitDiagramToViewport(IS_EMBED ? 36 : 56));
+  }
+
+  if (IS_EMBED) {
+    const badge = document.getElementById("embedBadge");
+    const titleEl = document.getElementById("embedTitle");
+    const openEditor = document.getElementById("embedOpenEditor");
+    if (titleEl) titleEl.textContent = state.title || "Arquitectura";
+    if (openEditor) {
+      const editParams = new URLSearchParams(window.location.search);
+      editParams.delete("embed");
+      const qs = editParams.toString();
+      openEditor.href = `${window.location.pathname}${qs ? "?" + qs : ""}${window.location.hash}`;
+    }
+    badge?.classList.remove("hidden");
+  }
 })();

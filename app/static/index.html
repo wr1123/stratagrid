@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Arch Diagram Studio</title>
-  <link rel="stylesheet" href="/static/css/studio.css?v=12" />
+  <link rel="stylesheet" href="/static/css/studio.css?v=19" />
 </head>
 <body>
   <header class="topbar">
@@ -12,7 +12,7 @@
       <button type="button" id="btnToggleLeft" class="mobile-only-btn" title="Componentes">☰ Nodos</button>
       <span class="brand-dot"></span>
       <strong>Arch Studio</strong>
-      <span class="badge-step">v1.2</span>
+      <span class="badge-step">v1.3</span>
     </div>
 
     <div class="doc-meta">
@@ -39,6 +39,7 @@
         <span>Imán</span>
       </label>
       <button type="button" id="btnToggleRight" class="mobile-only-btn" title="Propiedades">⚙ Props</button>
+      <button type="button" id="btnShare" class="btn-ghost" title="Compartir enlace o incrustar iframe">🔗 Compartir</button>
       <button type="button" id="btnExportHtml" class="btn-primary" title="Obtener código HTML y SVG listo para usar">
         &lt;/&gt; Código HTML
       </button>
@@ -98,11 +99,19 @@
         <button type="button" id="btnDistributeH" title="Distribuir espacio horizontalmente">⫼ Distribuir</button>
       </div>
 
+      <div id="embedBadge" class="embed-badge hidden">
+        <span class="brand-dot"></span>
+        <strong id="embedTitle">Arquitectura</strong>
+        <a id="embedOpenEditor" href="#" target="_blank" rel="noopener" title="Abrir copia editable en Arch Studio">Editar ↗</a>
+      </div>
+      <div id="embedTooltip" class="embed-tooltip hidden"></div>
+
       <div class="zoom-hud">
         <button type="button" id="btnZoomOut" title="Alejar">−</button>
         <span id="zoomLabel">100%</span>
         <button type="button" id="btnZoomIn" title="Acercar">+</button>
         <button type="button" id="btnZoomReset" title="Restablecer vista">1:1</button>
+        <button type="button" id="btnZoomFit" title="Encuadrar todo el diagrama">⤢</button>
       </div>
     </section>
 
@@ -191,7 +200,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-<script type="module" src="/static/js/canvas.js?v=15"></script>
+<script type="module" src="/static/js/canvas.js?v=19"></script>
     <!-- Modal Importar Docker Compose -->
   <div id="composeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
@@ -241,5 +250,59 @@
     </div>
   </div>
 
+
+    <!-- Modal Compartir y Embeber -->
+  <div id="shareModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong>Compartir enlace e incrustar (iframe)</strong>
+        <button type="button" id="btnCloseShare" class="panel-close" style="display:inline-flex;" title="Cerrar (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-hint">El diagrama se comprime directamente en la URL (<code>#data=...</code>): funciona sin depender de base de datos ni cuenta.</p>
+        <div class="modal-toolbar" style="margin-bottom:12px;">
+          <label class="toggle-chip">
+            <span>Tema:</span>
+            <select id="shareThemeSelect" class="btn-ghost" style="padding:2px 6px;">
+              <option value="auto" selected>Tema actual</option>
+              <option value="dark">Oscuro</option>
+              <option value="light">Claro</option>
+            </select>
+          </label>
+          <label class="toggle-chip">
+            <span>Alto iframe:</span>
+            <input id="shareIframeHeight" type="number" min="260" max="1200" step="20" value="520" style="width:72px;padding:2px 6px;background:transparent;color:inherit;border:1px solid rgba(148,163,184,0.3);border-radius:6px;" />
+            <span>px</span>
+          </label>
+          <span id="shareSizeInfo" class="muted" style="font-size:11.5px;margin-left:auto;"></span>
+        </div>
+
+        <div class="prop-group">
+          <label>Enlace editable (compartir para seguir editando)</label>
+          <div class="prop-row">
+            <input id="shareEditUrl" type="text" readonly />
+            <button type="button" id="btnCopyEditUrl" class="btn-ghost">📋 Copiar</button>
+          </div>
+        </div>
+
+        <div class="prop-group" style="margin-top:10px;">
+          <label>Enlace solo lectura (<code>?embed=1</code>)</label>
+          <div class="prop-row">
+            <input id="shareEmbedUrl" type="text" readonly />
+            <button type="button" id="btnCopyEmbedUrl" class="btn-ghost">📋 Copiar</button>
+            <a id="btnPreviewEmbed" href="#" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;display:inline-flex;align-items:center;">👁 Ver</a>
+          </div>
+        </div>
+
+        <div class="prop-group" style="margin-top:10px;">
+          <label>Código iframe para tu portafolio / blog</label>
+          <textarea id="shareIframeCode" class="code-output" style="min-height:110px;" readonly spellcheck="false"></textarea>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="btnCopyIframe" class="btn-primary">📋 Copiar código iframe</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

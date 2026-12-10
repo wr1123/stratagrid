@@ -11,7 +11,7 @@ STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR.parent / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Arch Diagram Studio", version="1.2.0")
+app = FastAPI(title="Arch Diagram Studio", version="1.3.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -27,7 +27,7 @@ def index():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "1.2.0"}
+    return {"status": "ok", "version": "1.3.0"}
 
 
 @app.get("/api/diagrams")
