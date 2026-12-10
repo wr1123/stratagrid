@@ -80,6 +80,8 @@ class Role(Base):
     users: Mapped[list["User"]] = relationship(back_populates="role")
 
 
+from sqlalchemy import Integer
+
 class User(Base):
     __tablename__ = "users"
 
@@ -95,6 +97,10 @@ class User(Base):
     email_verified: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     verify_token_hash: Mapped[str] = mapped_column(String(128), default="", nullable=False)
     verify_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    verify_code_hash: Mapped[str] = mapped_column(String(128), default="", nullable=False)
+    verify_code_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    verify_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    verify_activates: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     role: Mapped["Role"] = relationship(back_populates="users")
     sessions: Mapped[list["UserSession"]] = relationship(
@@ -140,6 +146,15 @@ def ensure_user_email_columns() -> None:
                 conn.execute(text("ALTER TABLE users ADD COLUMN verify_token_hash VARCHAR(128) NOT NULL DEFAULT ''"))
             if "verify_expires_at" not in cols:
                 conn.execute(text("ALTER TABLE users ADD COLUMN verify_expires_at DATETIME NULL"))
+            if "verify_code_hash" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN verify_code_hash VARCHAR(128) NOT NULL DEFAULT ''"))
+            if "verify_code_expires_at" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN verify_code_expires_at DATETIME NULL"))
+            if "verify_attempts" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN verify_attempts INTEGER NOT NULL DEFAULT 0"))
+            if "verify_activates" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN verify_activates BOOLEAN NOT NULL DEFAULT 0"))
+                conn.execute(text("UPDATE users SET verify_activates = 1 WHERE email_verified = 0 AND is_active = 0"))
     except Exception:
         pass
 

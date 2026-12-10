@@ -422,26 +422,79 @@ def _deliver_email(to_email: str, subject: str, text_body: str, html_body: str) 
             srv.send_message(msg)
 
 
-def _send_verification_email(to_email: str, username: str, verify_url: str) -> None:
+_LINK_TTL = timedelta(minutes=30)
+_CODE_TTL = timedelta(minutes=10)
+_MAX_CODE_ATTEMPTS = 5
+_CODE_ERR = "Código inválido o expirado. Solicita uno nuevo."
+
+
+def _naive(dt):
+    return dt.replace(tzinfo=None) if dt else None
+
+
+def _code_hash(user_id: int, code: str) -> str:
+    return _token_hash(f"{user_id}:{code}")
+
+
+def _clear_verification(user: User, reset_activate: bool = True) -> None:
+    user.verify_token_hash = ""
+    user.verify_code_hash = ""
+    user.verify_expires_at = None
+    user.verify_code_expires_at = None
+    user.verify_attempts = 0
+    if reset_activate:
+        user.verify_activates = False
+
+
+def _issue_verification_credentials(user: User, activate=None) -> tuple:
+    raw_token = secrets.token_urlsafe(32)
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    now = _now()
+    user.verify_token_hash = _token_hash(raw_token)
+    user.verify_code_hash = _code_hash(user.id, code)
+    user.verify_expires_at = now + _LINK_TTL
+    user.verify_code_expires_at = now + _CODE_TTL
+    user.verify_attempts = 0
+    if activate is not None:
+        user.verify_activates = bool(activate)
+    return raw_token, code
+
+
+def _send_verification_email(to_email: str, username: str, verify_url: str, code: str = "") -> None:
     subject = "Verifica tu cuenta en StrataGrid"
     text_body = (
         f"Hola {username},\n\n"
-        f"Para activar tu cuenta en StrataGrid, abre este enlace (válido por 24 horas):\n"
-        f"{verify_url}\n\n"
-        f"Si no solicitaste esta cuenta, puedes ignorar este mensaje.\n"
+        f"Tu código de verificación de 6 dígitos (válido 10 minutos):\n{code}\n\n"
+        f"O abre este enlace (válido 30 minutos):\n{verify_url}\n\n"
+        f"Si no solicitaste esto, ignora este mensaje.\n"
     )
     if not SMTP_HOST:
-        _mail_log.warning("[DEV VERIFY EMAIL] to=%s user=%s url=%s", to_email, username, verify_url)
+        _mail_log.warning("[DEV VERIFY EMAIL] to=%s user=%s code=%s url=%s", to_email, username, code, verify_url)
         return
+    code_block = (
+        "<div style='margin:18px 0 6px 0;padding:16px;background:#0b0f19;border:1px solid #2a344d;border-radius:12px;text-align:center;'>"
+        "<div style='font-size:11.5px;text-transform:uppercase;letter-spacing:1.2px;color:#94a3b8;margin-bottom:6px;'>Código de verificación (válido 10 min)</div>"
+        f"<div style='font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:30px;font-weight:800;letter-spacing:8px;color:#38bdf8;'>{_h(code)}</div>"
+        "</div>"
+    ) if code else ""
     html_body = _build_email_html(
         title="Verifica tu correo electrónico",
         greeting=f"Hola <strong style='color:#f8fafc;'>{_h(username)}</strong>,",
-        intro="Gracias por registrarte en <strong>StrataGrid</strong>. Haz clic en el siguiente botón para confirmar tu dirección de correo y activar tu cuenta (enlace válido por <strong>24 horas</strong>):",
-        cta_text="Verificar mi cuenta",
+        intro=("Confirma tu correo en <strong>StrataGrid</strong> con el método que prefieras: "
+               "ingresa este código de 6 dígitos en la pantalla de acceso, o usa el botón (el enlace dura <strong>30 minutos</strong>)."
+               + code_block),
+        cta_text="Verificar con un clic",
         cta_url=verify_url,
-        footer_note="Si no solicitaste esta cuenta, puedes ignorar este mensaje de forma segura.",
+        footer_note="El código caduca en 10 minutos y el enlace en 30. Si no solicitaste esto, ignora este mensaje.",
     )
     _deliver_email(to_email, subject, text_body, html_body)
+
+
+def _issue_and_send_verification(db: Session, user: User, activate=None) -> None:
+    raw_token, code = _issue_verification_credentials(user, activate)
+    db.commit()
+    verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
+    _send_verification_email(user.email, user.username, verify_url, code=code)
 
 
 class RegisterBody(BaseModel):
@@ -499,7 +552,7 @@ def register(body: RegisterBody, request: Request, response: Response,
 
     verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
     try:
-        _send_verification_email(email, uname, verify_url)
+        _issue_and_send_verification(db, user, activate=True)
     except Exception:
         _mail_log.exception("Error enviando correo de verificación a %s", email)
         raise HTTPException(502, "No se pudo enviar el correo de verificación")
@@ -658,23 +711,19 @@ def admin_patch_user(user_id: int, body: UserPatchBody, _a: User = Depends(_requ
         action = (body.email_action or "none").strip().lower()
         if not clean_email:
             user.email_verified = True
-            user.verify_token_hash = ""
-            user.verify_expires_at = None
+            _clear_verification(user)
         elif action == "verify":
-            raw_token = secrets.token_urlsafe(32)
             user.email_verified = False
-            user.verify_token_hash = _token_hash(raw_token)
-            user.verify_expires_at = _now() + timedelta(hours=24)
+            raw_token, code = _issue_verification_credentials(user, activate=False)
             verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
             try:
-                _send_verification_email(clean_email, user.username, verify_url)
+                _send_verification_email(clean_email, user.username, verify_url, code=code)
             except Exception:
                 _mail_log.exception("Error enviando validación a %s", clean_email)
                 mail_warning = "Correo guardado, pero falló el envío SMTP de validación"
         elif action == "notify":
             user.email_verified = True
-            user.verify_token_hash = ""
-            user.verify_expires_at = None
+            _clear_verification(user)
             try:
                 _send_email_change_notice(clean_email, user.username)
             except Exception:
@@ -682,8 +731,7 @@ def admin_patch_user(user_id: int, body: UserPatchBody, _a: User = Depends(_requ
                 mail_warning = "Correo guardado, pero falló el envío SMTP de notificación"
         else:
             user.email_verified = True
-            user.verify_token_hash = ""
-            user.verify_expires_at = None
+            _clear_verification(user)
 
     if body.is_active is False or body.password:
         db.execute(delete(UserSession).where(UserSession.user_id == user.id))
@@ -743,22 +791,63 @@ def admin_delete_user(user_id: int, _a: User = Depends(_require_admin),
     return {"deleted": True, "id": uid}
 
 
+class VerifyCodeBody(BaseModel):
+    identifier: str
+    code: str
+
+
+def _complete_verification(db: Session, user: User) -> None:
+    user.email_verified = True
+    if user.verify_activates:
+        user.is_active = True
+    _clear_verification(user)
+    db.commit()
+
+
 @router.get("/verify-email")
 def verify_email(token: str, db: Session = Depends(get_db)):
     t = (token or "").strip()
     if not t:
         return RedirectResponse(url="/login?verified=0", status_code=302)
-    th = _token_hash(t)
-    user = db.scalar(select(User).where(User.verify_token_hash == th))
-    if not user or not user.verify_expires_at or user.verify_expires_at < _now():
+    user = db.scalar(select(User).where(User.verify_token_hash == _token_hash(t)))
+    if (not user or not user.verify_expires_at
+            or _naive(user.verify_expires_at) < _naive(_now())):
         return RedirectResponse(url="/login?verified=expired", status_code=302)
-
-    user.email_verified = True
-    user.is_active = True
-    user.verify_token_hash = ""
-    user.verify_expires_at = None
-    db.commit()
+    _complete_verification(db, user)
     return RedirectResponse(url="/login?verified=1", status_code=302)
+
+
+@router.post("/verify-code")
+def verify_code(body: VerifyCodeBody, request: Request, db: Session = Depends(get_db)):
+    tkey = "vcode|" + (request.client.host if request.client else "?")
+    _throttle(tkey)
+
+    ident = (body.identifier or "").strip().lower()
+    code = re.sub(r"\s+", "", body.code or "")
+    if not ident:
+        raise HTTPException(400, "Ingresa tu usuario o correo electrónico")
+    if not re.fullmatch(r"\d{6}", code):
+        raise HTTPException(400, "El código debe tener exactamente 6 dígitos")
+
+    user = db.scalar(
+        select(User).where((func.lower(User.username) == ident) | (func.lower(User.email) == ident))
+    )
+    ok = False
+    if (user and not user.email_verified and user.verify_code_hash and user.verify_code_expires_at
+            and _naive(user.verify_code_expires_at) >= _naive(_now())):
+        if secrets.compare_digest(user.verify_code_hash, _code_hash(user.id, code)):
+            ok = True
+        else:
+            user.verify_attempts = (user.verify_attempts or 0) + 1
+            if user.verify_attempts >= _MAX_CODE_ATTEMPTS:
+                _clear_verification(user, reset_activate=False)
+            db.commit()
+    if not ok:
+        _throttle(tkey, add=True)
+        raise HTTPException(400, _CODE_ERR)
+
+    _complete_verification(db, user)
+    return {"ok": True, "message": "✓ Correo verificado. Ya puedes iniciar sesión."}
 
 
 @router.post("/resend-verification")
@@ -777,23 +866,18 @@ def resend_verification(body: ResendVerificationBody, request: Request, db: Sess
     if user and not user.email_verified and user.email:
         remaining = 0
         if user.verify_token_hash and user.verify_expires_at:
-            last_sent = user.verify_expires_at.replace(tzinfo=None) - timedelta(hours=24)
-            elapsed = (_now().replace(tzinfo=None) - last_sent).total_seconds()
-            if elapsed < _RESEND_COOLDOWN_SECONDS:
+            last_sent = _naive(user.verify_expires_at) - _LINK_TTL
+            elapsed = (_naive(_now()) - last_sent).total_seconds()
+            if 0 <= elapsed < _RESEND_COOLDOWN_SECONDS:
                 remaining = min(_RESEND_COOLDOWN_SECONDS, int(_RESEND_COOLDOWN_SECONDS - elapsed) + 1)
         if remaining > 0:
             retry_after = remaining
         else:
-            raw_token = secrets.token_urlsafe(32)
-            user.verify_token_hash = _token_hash(raw_token)
-            user.verify_expires_at = _now() + timedelta(hours=24)
-            db.commit()
-            verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
             try:
-                _send_verification_email(user.email, user.username, verify_url)
+                _issue_and_send_verification(db, user)
             except Exception:
                 _mail_log.exception("Error reenviando correo a %s", user.email)
                 raise HTTPException(502, "No se pudo reenviar el correo de verificación")
 
     return {"ok": True, "retry_after": retry_after,
-            "message": "Si la cuenta existe y está pendiente, se envió un nuevo enlace."}
+            "message": "Si la cuenta existe y está pendiente, enviamos un nuevo código y enlace."}

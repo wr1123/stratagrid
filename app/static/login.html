@@ -93,7 +93,7 @@ function showAuth(allowSignup, mode) {
         <label>Nombre visible (opcional) <input name="n" autocomplete="name" placeholder="ej. Ana Gómez" maxlength="80"></label>
         <label>Contraseña (mínimo 8 caracteres) <span class="pw-wrap"><input name="p" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>${EYE}</span></label>
         <label>Confirmar contraseña <span class="pw-wrap"><input name="p2" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>${EYE}</span></label>
-        <div class="hint">Te enviaremos un enlace de verificación antes de activar tu cuenta (rol <b>editor</b>).</div>
+        <div class="hint">Te enviaremos un <b>código de 6 dígitos</b> (10 min) y un enlace (30 min) para verificar tu correo (rol <b>editor</b>).</div>
         <div class="err" id="err"></div>
         <div class="ok" id="regOk" style="display:none"></div>
         <button class="primary" type="submit">Crear cuenta</button>
@@ -102,7 +102,15 @@ function showAuth(allowSignup, mode) {
         <label>Contraseña <span class="pw-wrap"><input name="p" type="password" autocomplete="current-password" required>${EYE}</span></label>
         <label class="chk"><input type="checkbox" name="r"> Mantener sesión iniciada</label>
         <div class="err" id="err"></div>
-        <button type="button" class="link" id="resendBtn" style="display:none">Reenviar correo de verificación</button>
+        <div id="verifyBox" style="display:none;gap:8px;background:#0f1422;border:1px solid #27324b;border-radius:10px;padding:12px;margin:6px 0">
+          <div style="font-size:12.5px;color:#cbd5e1">Ingresa el <b>código de 6 dígitos</b> enviado a tu correo (válido 10 min) o usa el enlace del mensaje:</div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input id="vCodeInp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"
+              style="letter-spacing:6px;text-align:center;font-weight:700;font-size:16px">
+            <button type="button" id="vCodeBtn" class="primary" style="width:auto;white-space:nowrap;padding:10px 14px">Verificar</button>
+          </div>
+          <button type="button" class="link" id="resendBtn" style="text-align:left">Reenviar correo de verificación</button>
+        </div>
         <button class="primary" type="submit">Entrar</button>
       </form>`}
     </div>`;
@@ -135,6 +143,24 @@ function showAuth(allowSignup, mode) {
   const fLogin = document.getElementById("fLogin");
   if (fLogin) {
     const resendBtn = document.getElementById("resendBtn");
+    const verifyBox = document.getElementById("verifyBox");
+    const vCodeInp = document.getElementById("vCodeInp");
+    const vCodeBtn = document.getElementById("vCodeBtn");
+    vCodeBtn.onclick = async () => {
+      const ident = fLogin.u.value.trim();
+      const code = vCodeInp.value.replace(/\D/g, "");
+      const err = document.getElementById("err");
+      if (!ident) { err.textContent = "Escribe tu usuario o correo arriba primero"; return; }
+      if (code.length !== 6) { err.textContent = "Ingresa los 6 dígitos del código"; vCodeInp.focus(); return; }
+      err.textContent = ""; vCodeBtn.disabled = true;
+      const r = await post("/api/auth/verify-code", { identifier: ident, code });
+      vCodeBtn.disabled = false;
+      if (r.ok) { location.href = "/login?verified=1"; }
+      else { err.textContent = r.detail || "Código inválido"; }
+    };
+    vCodeInp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); vCodeBtn.click(); }
+    });
     resendBtn.onclick = async () => {
       const ident = fLogin.u.value.trim();
       const err = document.getElementById("err");
@@ -148,13 +174,13 @@ function showAuth(allowSignup, mode) {
     fLogin.addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = e.target.querySelector("button.primary"), err = document.getElementById("err");
-      btn.disabled = true; err.textContent = ""; resendBtn.style.display = "none";
+      btn.disabled = true; err.textContent = ""; verifyBox.style.display = "none";
       try {
         const r = await post("/api/auth/login", {
           username: e.target.u.value, password: e.target.p.value, remember: e.target.r.checked });
         if (r.ok) { location.href = "/"; return; }
         err.textContent = r.detail || "Error al iniciar sesión";
-        if (r.detail && r.detail.toLowerCase().includes("verificar")) resendBtn.style.display = "inline";
+        if (r.detail && r.detail.toLowerCase().includes("verificar")) { verifyBox.style.display = "grid"; vCodeInp.focus(); }
       } catch (_) { err.textContent = "No se pudo conectar"; }
       btn.disabled = false;
     });
@@ -180,6 +206,33 @@ function showAuth(allowSignup, mode) {
           regOk.textContent = r.data.message || "Revisa tu correo para verificar tu cuenta.";
           const reBtn = document.createElement("button");
           reBtn.type = "button"; reBtn.className = "link"; reBtn.style.cssText = "display:block;margin-top:8px";
+          const msg2 = document.createElement("div");
+          msg2.style.marginTop = "10px";
+          msg2.textContent = "Ingresa el código de 6 dígitos (válido 10 min) o abre el enlace enviado a " + sentEmail + ":";
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;gap:8px;margin-top:8px;align-items:center";
+          const cInp = document.createElement("input");
+          cInp.type = "text"; cInp.inputMode = "numeric"; cInp.maxLength = 6; cInp.placeholder = "000000";
+          cInp.autocomplete = "one-time-code";
+          cInp.style.cssText = "letter-spacing:6px;text-align:center;font-weight:700;font-size:16px";
+          const cBtn = document.createElement("button");
+          cBtn.type = "button"; cBtn.className = "primary"; cBtn.textContent = "Verificar";
+          cBtn.style.cssText = "width:auto;white-space:nowrap;padding:10px 14px";
+          row.appendChild(cInp); row.appendChild(cBtn);
+          cBtn.onclick = async () => {
+            const code = cInp.value.replace(/\D/g, "");
+            if (code.length !== 6) { err.textContent = "Ingresa los 6 dígitos del código"; cInp.focus(); return; }
+            err.textContent = ""; cBtn.disabled = true;
+            const vr = await post("/api/auth/verify-code", { identifier: sentEmail, code });
+            cBtn.disabled = false;
+            if (vr.ok) { location.href = "/login?verified=1"; }
+            else { err.textContent = vr.detail || "Código inválido"; }
+          };
+          cInp.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter") { ev.preventDefault(); cBtn.click(); }
+          });
+          regOk.appendChild(msg2);
+          regOk.appendChild(row);
           regOk.appendChild(reBtn);
           startResendCooldown(reBtn, 60);
           reBtn.onclick = async () => {
