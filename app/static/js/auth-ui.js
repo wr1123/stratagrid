@@ -150,11 +150,11 @@
     async function renderUsers() {
       const [{ users }, { roles }] = await Promise.all([api("/api/auth/admin/users"), api("/api/auth/admin/roles")]);
       const opts = (sel) => roles.map((r) => `<option ${r.name === sel ? "selected" : ""}>${esc(r.name)}</option>`).join("");
-      body.innerHTML = `<table><tr><th>Usuario</th><th>Rol</th><th>Activo</th><th></th></tr>
+      body.innerHTML = `<div style="overflow-x:auto;max-width:100%"><table><tr><th>Usuario</th><th>Rol</th><th>Activo</th><th></th></tr>
         ${users.map((u) => `<tr data-id="${u.id}"><td>${esc(u.username)}<br><small>${esc(u.display_name)}</small></td>
           <td><select class="role">${opts(u.role)}</select></td>
           <td><input type="checkbox" class="act" ${u.is_active ? "checked" : ""}></td>
-          <td><button type="button" class="pw">Cambiar clave</button> <button type="button" class="del">Eliminar</button></td></tr>`).join("")}</table>
+          <td style="white-space:nowrap"><button type="button" class="pw">Cambiar clave</button> <button type="button" class="del" style="background:#5c1d24;color:#ffd6da;border:1px solid #992b38;border-radius:6px;padding:4px 8px;cursor:pointer">Eliminar</button></td></tr>`).join("")}</table></div>
         <b>Nuevo usuario</b>
         <div class="sgx-row">
           <input id="nu" placeholder="usuario"><input id="nn" placeholder="nombre (opcional)">
