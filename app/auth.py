@@ -159,7 +159,7 @@ def require_auth(user: Optional[User] = Depends(get_current_user)) -> Optional[U
 
 
 def _public(user: User) -> dict:
-    return {"username": user.username, "display_name": user.display_name,
+    return {"username": user.username, "display_name": user.display_name, "avatar_url": getattr(user, "avatar_url", "") or "",
             "role": user.role.name}
 
 
@@ -257,6 +257,7 @@ def _other_active_admins(db: Session, exclude_user_id: int) -> bool:
 
 
 def _cleanup_user_data(user_id: int) -> None:
+    _delete_user_avatar_files(user_id)
     import shutil
     from app.db import DATA_DIR
 
@@ -348,7 +349,7 @@ def _get_signup_role(db: Session) -> Role:
 import logging
 import smtplib
 from email.message import EmailMessage
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 _mail_log = logging.getLogger("stratagrid.email")
 
@@ -603,7 +604,7 @@ def _other_active_admins(db: Session, exclude_id: int) -> int:
 
 
 def _user_out(u: User) -> dict:
-    return {"id": u.id, "username": u.username, "display_name": u.display_name,
+    return {"id": u.id, "username": u.username, "display_name": u.display_name, "avatar_url": getattr(u, "avatar_url", "") or "",
             "email": getattr(u, "email", "") or "",
             "email_verified": bool(getattr(u, "email_verified", True)),
             "role": u.role.name, "is_active": u.is_active}
@@ -887,3 +888,99 @@ def resend_verification(body: ResendVerificationBody, request: Request, db: Sess
 
     return {"ok": True, "retry_after": retry_after,
             "message": "Si la cuenta existe y está pendiente, enviamos un nuevo código y enlace."}
+
+
+# --- Foto de perfil ---
+from pathlib import Path as _Path
+
+_AVATAR_RE = re.compile(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})")
+_AVATAR_FILE_RE = re.compile(r"\d+\.(?:png|jpg|webp)")
+_AVATAR_MEDIA = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
+_MAX_AVATAR_BYTES = 512 * 1024
+_MAX_AVATAR_DATAURL = 720_000
+
+
+class AvatarBody(BaseModel):
+    data_url: str = ""
+
+
+def _avatar_dir() -> _Path:
+    return _Path(DATA_DIR) / "avatars"
+
+
+def _delete_user_avatar_files(user_id: int, keep: str = "") -> None:
+    d = _avatar_dir()
+    if not d.is_dir():
+        return
+    for f in d.glob(f"{int(user_id)}.*"):
+        if keep and f.name == keep:
+            continue
+        try:
+            f.unlink()
+        except OSError:
+            pass
+
+
+@router.post("/avatar")
+def update_avatar(body: AvatarBody, user: Optional[User] = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    if user is None:
+        raise HTTPException(401, "Autenticación requerida")
+    db_user = db.get(User, user.id)
+    if not db_user:
+        raise HTTPException(404, "Usuario no encontrado")
+
+    raw = (body.data_url or "").strip()
+    if not raw:
+        _delete_user_avatar_files(db_user.id)
+        db_user.avatar_url = ""
+        db.commit()
+        return {"ok": True, "avatar_url": ""}
+
+    if len(raw) > _MAX_AVATAR_DATAURL:
+        raise HTTPException(400, "La imagen supera el límite de 512 KB")
+    m = _AVATAR_RE.fullmatch(raw)
+    if not m:
+        raise HTTPException(400, "Formato de imagen inválido (usa PNG, JPG o WebP)")
+    mime_sub, b64 = m.group(1), m.group(2)
+    try:
+        img = base64.b64decode(b64, validate=True)
+    except Exception:
+        raise HTTPException(400, "Imagen codificada inválida")
+    if not img or len(img) > _MAX_AVATAR_BYTES:
+        raise HTTPException(400, "La imagen supera el límite de 512 KB")
+
+    if mime_sub == "png" and img.startswith(b"\x89PNG\r\n\x1a\n"):
+        ext = "png"
+    elif mime_sub == "jpeg" and img.startswith(b"\xff\xd8\xff"):
+        ext = "jpg"
+    elif mime_sub == "webp" and len(img) >= 12 and img[:4] == b"RIFF" and img[8:12] == b"WEBP":
+        ext = "webp"
+    else:
+        raise HTTPException(400, "El archivo no coincide con una imagen válida")
+
+    d = _avatar_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    final = f"{db_user.id}.{ext}"
+    tmp = d / f"{final}.{secrets.token_hex(4)}.tmp"
+    tmp.write_bytes(img)
+    _delete_user_avatar_files(db_user.id, keep=tmp.name)
+    tmp.replace(d / final)
+
+    url = f"/api/auth/avatars/{final}?v={int(time.time())}"
+    db_user.avatar_url = url
+    db.commit()
+    return {"ok": True, "avatar_url": url}
+
+
+@router.get("/avatars/{filename}")
+def get_avatar_file(filename: str, _u: Optional[User] = Depends(require_auth)):
+    if not _AVATAR_FILE_RE.fullmatch(filename or ""):
+        raise HTTPException(404, "Avatar no encontrado")
+    target = _avatar_dir() / filename
+    if not target.is_file():
+        raise HTTPException(404, "Avatar no encontrado")
+    return FileResponse(
+        target, media_type=_AVATAR_MEDIA[target.suffix.lstrip(".")],
+        headers={"Cache-Control": "private, max-age=31536000, immutable",
+                 "X-Content-Type-Options": "nosniff"})

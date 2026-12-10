@@ -65,6 +65,182 @@
   }
 
   // ---------- usuario en el topbar ----------
+  function userInitials(x) {
+    const base = ((x && (x.display_name || x.username)) || "SG").trim();
+    const parts = base.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return (Array.from(parts[0])[0] + Array.from(parts[1])[0]).toUpperCase();
+    return Array.from(base).slice(0, 2).join("").toUpperCase();
+  }
+
+  function renderAvatarInto(el, x) {
+    if (!el) return;
+    el.textContent = "";
+    if (x && x.avatar_url) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:50%;display:block";
+      img.onerror = () => { el.textContent = userInitials(x); };
+      img.src = x.avatar_url;
+      el.appendChild(img);
+    } else {
+      el.textContent = userInitials(x);
+    }
+  }
+
+  async function imageFileToAvatarDataUrl(file) {
+    if (!file || !/^image\/(png|jpeg|webp)$/i.test(file.type)) throw new Error("Selecciona una imagen PNG, JPG o WebP");
+    if (file.size > 8 * 1024 * 1024) throw new Error("La imagen original no debe superar 8 MB");
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      try { await img.decode(); } catch (_) { throw new Error("Archivo de imagen dañado o no soportado"); }
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      if (!side) throw new Error("Archivo de imagen dañado o no soportado");
+      const size = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = size; canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      const sx = Math.floor((img.naturalWidth - side) / 2);
+      const sy = Math.floor((img.naturalHeight - side) / 2);
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      let out = canvas.toDataURL("image/webp", 0.88);
+      if (!out.startsWith("data:image/webp")) {
+        ctx.globalCompositeOperation = "destination-over";
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, size, size);
+        out = canvas.toDataURL("image/jpeg", 0.9);
+      }
+      return out;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  function openAvatarModal(userObj, onUpdated) {
+    if (!document.getElementById("sgxAvStyle")) {
+      const st = document.createElement("style");
+      st.id = "sgxAvStyle";
+      st.textContent = `
+        .sgx-avm-ov{position:fixed;inset:0;z-index:2147483200;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62);padding:16px;box-sizing:border-box}
+        .sgx-avm-card{background:#161b26;color:#e6e8ee;border:1px solid #2a2f3d;border-radius:14px;padding:20px 22px;width:min(390px,94vw);max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.55);font:14px system-ui,sans-serif;box-sizing:border-box}
+        .sgx-avm-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+        .sgx-avm-head h3{margin:0;font-size:18px}
+        .sgx-avm-sub{margin:8px 0 0 0;font-size:12.5px;color:#94a3b8}
+        .sgx-avm-prev{width:112px;height:112px;border-radius:50%;background:#1e293b;border:2px solid #38bdf8;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:800;color:#f8fafc;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+        .sgx-avm-btn{background:#0f1117;color:#e6e8ee;border:1px solid #2a2f3d;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+        .sgx-avm-btn:hover{border-color:#4c6ef5}
+        .sgx-avm-btn.primary{background:#4c6ef5;border-color:#4c6ef5;color:#fff}
+        .sgx-avm-btn.danger{color:#fca5a5;border-color:rgba(248,113,113,.35)}
+        .sgx-avm-btn:disabled{opacity:.55;cursor:default}
+      `;
+      document.head.appendChild(st);
+    }
+    document.querySelectorAll(".sgx-avm-ov").forEach((n) => n.remove());
+
+    const hadAvatar = !!userObj.avatar_url;
+    let pending = null;     // data URL nueva
+    let removing = false;   // quitar la foto actual
+
+    const ov = document.createElement("div");
+    ov.className = "sgx-avm-ov";
+    ov.innerHTML = `
+      <div class="sgx-avm-card" role="dialog" aria-modal="true">
+        <div class="sgx-avm-head">
+          <h3>🖼️ Foto de perfil</h3>
+          <button type="button" class="sgx-avm-btn" id="sgxAvClose" style="padding:4px 9px" aria-label="Cerrar">✕</button>
+        </div>
+        <p class="sgx-avm-sub">PNG, JPG o WebP. Se recorta al centro en formato cuadrado.</p>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:14px;margin:16px 0">
+          <div class="sgx-avm-prev" id="sgxAvPrev"></div>
+          <input type="file" id="sgxAvFile" accept="image/png,image/jpeg,image/webp" style="display:none">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+            <button type="button" class="sgx-avm-btn" id="sgxAvPick">📁 Elegir imagen</button>
+            <button type="button" class="sgx-avm-btn danger" id="sgxAvDel">Quitar foto</button>
+          </div>
+        </div>
+        <div id="sgxAvMsg" style="min-height:1.2em;font-size:13px;color:#ff6b6b;margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" class="sgx-avm-btn" id="sgxAvCancel">Cancelar</button>
+          <button type="button" class="sgx-avm-btn primary" id="sgxAvSave" disabled>Guardar foto</button>
+        </div>
+      </div>`;
+
+    const prev = ov.querySelector("#sgxAvPrev");
+    const fileInp = ov.querySelector("#sgxAvFile");
+    const delBtn = ov.querySelector("#sgxAvDel");
+    const saveBtn = ov.querySelector("#sgxAvSave");
+    const msg = ov.querySelector("#sgxAvMsg");
+
+    const refresh = () => {
+      if (pending) {
+        prev.textContent = "";
+        const im = new Image();
+        im.alt = "";
+        im.style.cssText = "width:100%;height:100%;object-fit:cover;display:block";
+        im.src = pending;
+        prev.appendChild(im);
+      } else if (removing || !hadAvatar) {
+        prev.textContent = userInitials(userObj);
+      } else {
+        renderAvatarInto(prev, userObj);
+      }
+      delBtn.style.display = (pending || (hadAvatar && !removing)) ? "" : "none";
+      saveBtn.disabled = !(pending || removing);
+    };
+
+    const close = () => { document.removeEventListener("keydown", onKey, true); ov.remove(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); close(); } };
+    document.addEventListener("keydown", onKey, true);
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    ov.querySelector("#sgxAvClose").onclick = close;
+    ov.querySelector("#sgxAvCancel").onclick = close;
+    ov.querySelector("#sgxAvPick").onclick = () => fileInp.click();
+
+    fileInp.onchange = async () => {
+      const f = fileInp.files && fileInp.files[0];
+      fileInp.value = "";
+      if (!f) return;
+      msg.textContent = "";
+      try {
+        pending = await imageFileToAvatarDataUrl(f);
+        removing = false;
+        refresh();
+      } catch (err) {
+        msg.textContent = err.message || "No se pudo procesar la imagen";
+      }
+    };
+
+    delBtn.onclick = () => {
+      msg.textContent = "";
+      if (pending) pending = null;
+      else if (hadAvatar) removing = true;
+      refresh();
+    };
+
+    saveBtn.onclick = async () => {
+      if (!pending && !removing) return;
+      msg.textContent = "";
+      saveBtn.disabled = true;
+      try {
+        const res = await api("/api/auth/avatar", {
+          method: "POST",
+          body: JSON.stringify({ data_url: removing ? "" : pending }),
+        });
+        userObj.avatar_url = res.avatar_url || "";
+        if (onUpdated) onUpdated(userObj);
+        close();
+      } catch (err) {
+        msg.textContent = err.message || "No se pudo guardar la foto";
+        saveBtn.disabled = false;
+      }
+    };
+
+    document.body.appendChild(ov);
+    refresh();
+  }
+
   async function initUserChip() {
     if (isEmbed) return;
     let s;
@@ -75,7 +251,20 @@
     box.className = "sgx-user";
 
     if (s.authenticated) {
-      box.innerHTML = `<span>👤 ${esc(s.user.display_name || s.user.username)}</span>`;
+      box.innerHTML = "";
+      const profBtn = document.createElement("button");
+      profBtn.type = "button";
+      profBtn.title = "Cambiar foto de perfil";
+      profBtn.style.cssText = "display:inline-flex;align-items:center;gap:7px;background:none;border:none;color:inherit;font:inherit;cursor:pointer;padding:2px 6px 2px 2px;border-radius:999px";
+      const avSpan = document.createElement("span");
+      avSpan.style.cssText = "width:24px;height:24px;border-radius:50%;background:#1e293b;border:1px solid #38bdf8;color:#f8fafc;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0";
+      renderAvatarInto(avSpan, s.user);
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = s.user.display_name || s.user.username;
+      profBtn.appendChild(avSpan);
+      profBtn.appendChild(nameSpan);
+      profBtn.onclick = () => openAvatarModal(s.user, (upd) => renderAvatarInto(avSpan, upd));
+      box.appendChild(profBtn);
       if (s.user.role === "admin") {
         const b = document.createElement("button");
         b.type = "button"; b.className = "btn-ghost"; b.textContent = "👥 Usuarios";
@@ -235,7 +424,7 @@
               return `<tr data-id="${x.id}">
                 <td>
                   <div class="sgx-u-cell">
-                    <div class="sgx-av" style="background:hsl(${hue} 45% 26%);border-color:hsl(${hue} 45% 40%)">${esc(initials(x))}</div>
+                    <div class="sgx-av" style="background:hsl(${hue} 45% 26%);border-color:hsl(${hue} 45% 40%);overflow:hidden">${x.avatar_url ? `<img src="${esc(x.avatar_url)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block">` : esc(initials(x))}</div>
                     <div style="min-width:0">
                       <div class="sgx-u-name">${esc(x.username)}</div>
                       ${showName ? `<div class="sgx-u-sub">${esc(x.display_name)}</div>` : ""}
