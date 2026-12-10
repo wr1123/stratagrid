@@ -1,17 +1,24 @@
-from pathlib import Path
 import json
+import os
 import re
-from fastapi import FastAPI, HTTPException
+from pathlib import Path
+
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+
+from app.compose_parser import parse_compose_to_diagram
+from app.mermaid_parser import parse_mermaid_to_diagram
 from app.schemas import DiagramDocument
 
+APP_VERSION = "1.3.2"
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-DATA_DIR = BASE_DIR.parent / "data"
+DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR.parent / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+READ_ONLY = os.getenv("READ_ONLY", "0").strip().lower() in {"1", "true", "yes", "on"}
 
-app = FastAPI(title="Arch Diagram Studio", version="1.3.0")
+app = FastAPI(title="Arch Diagram Studio", version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -25,9 +32,15 @@ def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/favicon.svg")
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(STATIC_DIR / "favicon.svg", media_type="image/svg+xml")
+
+
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "1.3.0"}
+    return {"status": "ok", "version": APP_VERSION, "read_only": READ_ONLY}
 
 
 @app.get("/api/diagrams")
@@ -49,8 +62,14 @@ def list_diagrams():
 
 @app.post("/api/diagrams")
 def save_diagram(doc: DiagramDocument):
+    if READ_ONLY:
+        raise HTTPException(
+            status_code=403,
+            detail="Instancia en modo solo lectura (READ_ONLY=1)",
+        )
     slug = _safe_slug(doc.id or doc.title)
     doc.id = slug
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     target = DATA_DIR / f"{slug}.json"
     target.write_text(doc.model_dump_json(indent=2), encoding="utf-8")
     return {"saved": True, "id": slug}
@@ -65,9 +84,6 @@ def load_diagram(diagram_id: str):
     return json.loads(target.read_text(encoding="utf-8"))
 
 
-from fastapi import Body, HTTPException
-from app.compose_parser import parse_compose_to_diagram
-
 @app.post("/api/import/compose")
 def import_docker_compose(payload: dict = Body(...)):
     yaml_text = (payload.get("yaml") or "").strip()
@@ -79,8 +95,6 @@ def import_docker_compose(payload: dict = Body(...)):
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-
-from app.mermaid_parser import parse_mermaid_to_diagram
 
 @app.post("/api/import/mermaid")
 def import_mermaid(payload: dict = Body(...)):
