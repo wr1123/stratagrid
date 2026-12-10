@@ -44,6 +44,18 @@
     .sgf-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid #232a3b;background:#0e121b}
     .sgf-foot button{border-radius:8px;padding:8px 14px;border:1px solid #2c354b;background:#181d2b;color:#e6e8ee;cursor:pointer;font:inherit}
     .sgf-foot button.pri{background:#2563eb;border-color:#2563eb;color:#fff;font-weight:600}
+    .sgf-ov.sgf-dlg-ov{z-index:10050;background:rgba(2,6,23,.82);animation:sgfFade .14s ease-out}
+    .sgf-box.xs{width:min(430px,92vw);animation:sgfPop .16s ease-out}
+    .sgf-dlg-body{padding:16px 18px;display:flex;flex-direction:column;gap:10px;line-height:1.45;color:#cbd5e1}
+    .sgf-dlg-body p{margin:0}
+    .sgf-dlg-body strong{color:#f8fafc}
+    .sgf-dlg-body input{background:#181d2b;color:#f8fafc;border:1px solid #334155;border-radius:8px;padding:9px 12px;font:inherit;width:100%;box-sizing:border-box}
+    .sgf-dlg-body input:focus{outline:none;border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.22)}
+    .sgf-dlg-hint{font-size:12px;color:#94a3b8}
+    .sgf-foot button.danger{background:#dc2626;border-color:#dc2626;color:#fff;font-weight:600}
+    .sgf-foot button.danger:hover{background:#b91c1c}
+    @keyframes sgfFade{from{opacity:0}to{opacity:1}}
+    @keyframes sgfPop{from{opacity:0;transform:scale(.96) translateY(6px)}to{opacity:1;transform:none}}
   `;
   document.head.appendChild(css);
 
@@ -80,6 +92,88 @@
       }
     }
     return new XMLSerializer().serializeToString(clone);
+  }
+
+
+  function sgConfirm({ title = "Confirmar acción", message = "", confirmLabel = "Confirmar", danger = false }) {
+    return new Promise((resolve) => {
+      const ov = document.createElement("div");
+      ov.className = "sgf-ov sgf-dlg-ov";
+      ov.innerHTML = `
+        <div class="sgf-box xs" role="alertdialog" aria-modal="true" aria-label="${esc(title)}">
+          <div class="sgf-head">
+            <h2>${esc(title)}</h2>
+            <button type="button" class="btn-ghost" data-act="no">✕</button>
+          </div>
+          <div class="sgf-dlg-body"><p>${message}</p></div>
+          <div class="sgf-foot">
+            <button type="button" data-act="no">Cancelar</button>
+            <button type="button" class="${danger ? "danger" : "pri"}" data-act="yes">${esc(confirmLabel)}</button>
+          </div>
+        </div>`;
+      const done = (val) => {
+        window.removeEventListener("keydown", onKey, true);
+        ov.remove();
+        resolve(val);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
+        else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); done(true); }
+      };
+      ov.addEventListener("click", (e) => { if (e.target === ov) done(false); });
+      ov.querySelectorAll('[data-act="no"]').forEach((b) => { b.onclick = () => done(false); });
+      const yesBtn = ov.querySelector('[data-act="yes"]');
+      yesBtn.onclick = () => done(true);
+      document.body.appendChild(ov);
+      window.addEventListener("keydown", onKey, true);
+      yesBtn.focus();
+    });
+  }
+
+  function sgPrompt({ title = "Ingresar valor", label = "", placeholder = "", value = "", hint = "", confirmLabel = "Guardar" }) {
+    return new Promise((resolve) => {
+      const ov = document.createElement("div");
+      ov.className = "sgf-ov sgf-dlg-ov";
+      ov.innerHTML = `
+        <div class="sgf-box xs" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+          <div class="sgf-head">
+            <h2>${esc(title)}</h2>
+            <button type="button" class="btn-ghost" data-act="no">✕</button>
+          </div>
+          <form id="sgDlgForm">
+            <div class="sgf-dlg-body">
+              ${label ? `<label for="sgDlgInput" style="font-size:13px;font-weight:600;color:#e2e8f0">${esc(label)}</label>` : ""}
+              <input id="sgDlgInput" maxlength="100" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" />
+              ${hint ? `<div class="sgf-dlg-hint">${esc(hint)}</div>` : ""}
+            </div>
+            <div class="sgf-foot">
+              <button type="button" data-act="no">Cancelar</button>
+              <button type="submit" class="pri">${esc(confirmLabel)}</button>
+            </div>
+          </form>
+        </div>`;
+      const input = ov.querySelector("#sgDlgInput");
+      const done = (val) => {
+        window.removeEventListener("keydown", onKey, true);
+        ov.remove();
+        resolve(val);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); }
+      };
+      ov.addEventListener("click", (e) => { if (e.target === ov) done(null); });
+      ov.querySelectorAll('[data-act="no"]').forEach((b) => { b.onclick = () => done(null); });
+      ov.querySelector("#sgDlgForm").onsubmit = (e) => {
+        e.preventDefault();
+        const v = input.value.trim();
+        if (!v) { input.focus(); return; }
+        done(v);
+      };
+      document.body.appendChild(ov);
+      window.addEventListener("keydown", onKey, true);
+      input.focus();
+      input.select();
+    });
   }
 
   // ---------- Menú "Guardar como..." ----------
@@ -280,7 +374,13 @@
 
     async function renameItem(item, isFolder) {
       const currentDisplay = isFolder ? item.name : item.stem;
-      const next = prompt(`Nuevo nombre para «${item.name}»${isFolder ? "" : " (se conserva " + item.ext + ")"}:`, currentDisplay);
+      const next = await sgPrompt({
+        title: isFolder ? "✏️ Renombrar carpeta" : "✏️ Renombrar archivo",
+        label: `Nuevo nombre para «${item.name}»`,
+        value: currentDisplay,
+        hint: isFolder ? "" : `Se conservará la extensión ${item.ext}`,
+        confirmLabel: "Renombrar",
+      });
       if (next === null || !next.trim() || next.trim() === currentDisplay) return;
       const r = await fetch("/api/files/rename", {
         method: "PATCH",
@@ -295,7 +395,13 @@
     }
 
     async function deleteItem(item, isFolder) {
-      if (!confirm(`¿Eliminar ${isFolder ? "la carpeta" : "el archivo"} «${item.name}»?`)) return;
+      const ok = await sgConfirm({
+        title: isFolder ? "🗑 Eliminar carpeta" : "🗑 Eliminar archivo",
+        message: `¿Seguro que quieres eliminar ${isFolder ? "la carpeta" : "el archivo"} <strong>«${esc(item.name)}»</strong>? Esta acción no se puede deshacer.`,
+        confirmLabel: "Eliminar",
+        danger: true,
+      });
+      if (!ok) return;
       const url = `/api/files/${encodeURIComponent(item.category)}/${encodePath(item.path)}`;
       const r = await fetch(url, { method: "DELETE" });
       const d = await r.json().catch(() => ({}));
@@ -445,7 +551,13 @@
     searchEl.oninput = renderList;
 
     newFolderBtn.onclick = async () => {
-      const name = prompt("Nombre de la nueva carpeta dentro de Mis Archivos:");
+      const name = await sgPrompt({
+        title: "📁 Nueva carpeta",
+        label: "Nombre de la carpeta",
+        placeholder: "Ej. Arquitectura 2026",
+        hint: subpath ? `Se creará en Mis Archivos/${subpath}` : "Se creará en la raíz de Mis Archivos",
+        confirmLabel: "Crear carpeta",
+      });
       if (!name || !name.trim()) return;
       const r = await fetch("/api/files/mkdir", {
         method: "POST",
