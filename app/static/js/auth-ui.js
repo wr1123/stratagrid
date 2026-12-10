@@ -342,30 +342,65 @@
   }
 
   
+  function ensureModalStyles() {
+    if (document.getElementById("sgx-modal-v192")) return;
+    const st = document.createElement("style");
+    st.id = "sgx-modal-v192";
+    st.textContent = `
+      .sgx-ov{position:fixed;inset:0;background:rgba(4,7,15,.74);backdrop-filter:blur(6px);z-index:10050;display:grid;place-items:center;padding:16px}
+      .sgx-card{width:min(430px,94vw);background:#151923;color:#e6e8ee;border:1px solid #2a3142;border-radius:16px;padding:24px;box-shadow:0 24px 64px rgba(0,0,0,.62);font:14px/1.45 system-ui,-apple-system,sans-serif;display:grid;gap:16px;box-sizing:border-box}
+      .sgx-card *{box-sizing:border-box}
+      .sgx-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+      .sgx-head h3{margin:0;font-size:18px;font-weight:600;color:#f3f5fa;display:flex;align-items:center;gap:8px}
+      .sgx-x{width:32px;height:32px;border-radius:8px;border:1px solid #2b3245;background:#0e121a;color:#9aa3b5;cursor:pointer;font-size:15px;display:grid;place-items:center;transition:all .15s}
+      .sgx-x:hover{color:#fff;background:#1e2536;border-color:#3a435c}
+      .sgx-warn{background:rgba(185,28,28,.12);border:1px solid rgba(248,113,113,.28);color:#fca5a5;border-radius:10px;padding:11px 13px;font-size:13px;line-height:1.45;margin:0}
+      .sgx-form{display:grid;gap:14px}
+      .sgx-lbl{display:grid;gap:7px;font-size:13px;color:#aeb7ca;font-weight:500}
+      .sgx-pw-box{position:relative;display:flex;align-items:center}
+      .sgx-pw-box input{width:100%;padding:10px 42px 10px 12px;border-radius:9px;border:1px solid #2b3245;background:#0d1018;color:#f3f5fa;font:14px system-ui,-apple-system,sans-serif;transition:border-color .15s,box-shadow .15s}
+      .sgx-pw-box input:focus{outline:none;border-color:#4f7cff;box-shadow:0 0 0 3px rgba(79,124,255,.22)}
+      .sgx-eye{position:absolute;right:6px;width:30px;height:30px;border-radius:7px;border:0;background:transparent;color:#9aa3b5;cursor:pointer;font-size:15px;display:grid;place-items:center}
+      .sgx-eye:hover{color:#fff;background:#1b2130}
+      .sgx-chk{display:flex;align-items:flex-start;gap:10px;font-size:13px;color:#cbd3e3;cursor:pointer;padding:8px 10px;border-radius:10px;background:#0f131c;border:1px solid #222838;line-height:1.4}
+      .sgx-chk input{width:16px;height:16px;margin:2px 0 0;accent-color:#ef4444;cursor:pointer;flex:0 0 auto}
+      .sgx-msg{min-height:1.2em;font-size:13px;color:#ff7b7b;margin:0}
+      .sgx-foot{display:flex;justify-content:flex-end;gap:10px;margin-top:4px}
+      .sgx-btn{padding:9px 15px;border-radius:9px;border:1px solid #2d3548;background:#1b2130;color:#e6e8ee;font:600 13.5px system-ui,-apple-system,sans-serif;cursor:pointer;transition:all .15s}
+      .sgx-btn:hover{background:#242c3f;border-color:#3d4760}
+      .sgx-btn.danger{background:#dc2626;border-color:#dc2626;color:#fff}
+      .sgx-btn.danger:hover{background:#b91c1c;border-color:#b91c1c}
+      .sgx-btn:disabled{opacity:.55;cursor:wait}
+    `;
+    document.head.appendChild(st);
+  }
+
   function openDeleteAccountModal() {
+    ensureModalStyles();
     const ov = document.createElement("div");
-    ov.className = "sgx-pw-ov";
+    ov.className = "sgx-ov";
     ov.innerHTML = `
-      <div class="sgx-pw-card" role="dialog" aria-modal="true">
-        <div class="sgx-pw-head">
-          <h3>🗑️ Eliminar mi cuenta</h3>
-          <button type="button" class="sgx-pw-btn" id="sgxDelClose" style="padding:4px 9px">✕</button>
+      <div class="sgx-card" role="dialog" aria-modal="true" aria-labelledby="sgxDelTitle">
+        <div class="sgx-head">
+          <h3 id="sgxDelTitle">🗑️ Eliminar mi cuenta</h3>
+          <button type="button" class="sgx-x" id="sgxDelClose" aria-label="Cerrar">✕</button>
         </div>
-        <p class="sgx-pw-sub">Esta acción es permanente: eliminará tu usuario, tus sesiones y tus diagramas o borradores guardados en tu espacio.</p>
-        <form class="sgx-pw-form" id="sgxDelForm">
-          <label>Confirma tu contraseña actual
-            <div class="sgx-pw-wrap">
-              <input name="pw" type="password" autocomplete="current-password" required autofocus>
-              <button type="button" class="sgx-pw-eye" aria-label="Mostrar">👁</button>
-            </div>
+        <p class="sgx-warn">Esta acción es permanente: eliminará tu usuario, tus sesiones activas y todos tus diagramas o borradores guardados en tu espacio.</p>
+        <form class="sgx-form" id="sgxDelForm">
+          <label class="sgx-lbl">Confirma tu contraseña actual
+            <span class="sgx-pw-box">
+              <input name="pw" type="password" autocomplete="current-password" placeholder="Ingresa tu contraseña" required autofocus>
+              <button type="button" class="sgx-eye" aria-label="Mostrar contraseña">👁</button>
+            </span>
           </label>
-          <label style="flex-direction:row;align-items:center;gap:8px;cursor:pointer;color:#e6e8ee">
-            <input type="checkbox" name="ok" required style="width:auto"> Entiendo que se borrará mi cuenta de forma permanente
+          <label class="sgx-chk">
+            <input type="checkbox" name="ok" required>
+            <span>Entiendo que se borrará mi cuenta y mis archivos de forma permanente</span>
           </label>
-          <div class="sgx-pw-err" id="sgxDelMsg"></div>
-          <div class="sgx-pw-actions">
-            <button type="button" class="sgx-pw-btn" id="sgxDelCancel">Cancelar</button>
-            <button type="submit" class="sgx-pw-btn primary" id="sgxDelBtn" style="background:#b91c1c;border-color:#b91c1c">Eliminar cuenta</button>
+          <p class="sgx-msg" id="sgxDelMsg"></p>
+          <div class="sgx-foot">
+            <button type="button" class="sgx-btn" id="sgxDelCancel">Cancelar</button>
+            <button type="submit" class="sgx-btn danger" id="sgxDelBtn">Eliminar cuenta</button>
           </div>
         </form>
       </div>`;
@@ -376,7 +411,7 @@
     ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
     ov.querySelector("#sgxDelClose").onclick = close;
     ov.querySelector("#sgxDelCancel").onclick = close;
-    ov.querySelectorAll(".sgx-pw-eye").forEach((b) => {
+    ov.querySelectorAll(".sgx-eye").forEach((b) => {
       b.onclick = () => {
         const inp = b.previousElementSibling;
         const show = inp.type === "password";
@@ -407,46 +442,6 @@
     document.body.appendChild(ov);
     const inp = ov.querySelector('input[name="pw"]');
     if (inp) inp.focus();
-  }
-
-  
-  function openConfirmModal({ title = "Confirmar acción", message = "", confirmText = "Confirmar", cancelText = "Cancelar", danger = false }) {
-    return new Promise((resolve) => {
-      const ov = document.createElement("div");
-      ov.className = "sgx-pw-ov";
-      ov.innerHTML = `
-        <div class="sgx-pw-card" role="dialog" aria-modal="true">
-          <div class="sgx-pw-head">
-            <h3>${danger ? "⚠️ " : ""}${esc(title)}</h3>
-            <button type="button" class="sgx-pw-btn" id="sgxCfClose" style="padding:4px 9px">✕</button>
-          </div>
-          <p class="sgx-pw-sub" style="margin:0;font-size:13.5px;color:#d5dae6">${esc(message)}</p>
-          <div class="sgx-pw-actions">
-            <button type="button" class="sgx-pw-btn" id="sgxCfCancel">${esc(cancelText)}</button>
-            <button type="button" class="sgx-pw-btn primary" id="sgxCfOk" style="${danger ? "background:#b91c1c;border-color:#b91c1c" : ""}">${esc(confirmText)}</button>
-          </div>
-        </div>`;
-
-      let done = false;
-      const finish = (val) => {
-        if (done) return;
-        done = true;
-        document.removeEventListener("keydown", onKey);
-        ov.remove();
-        resolve(val);
-      };
-      const onKey = (e) => {
-        if (e.key === "Escape") finish(false);
-      };
-      document.addEventListener("keydown", onKey);
-      ov.addEventListener("click", (e) => { if (e.target === ov) finish(false); });
-      ov.querySelector("#sgxCfClose").onclick = () => finish(false);
-      ov.querySelector("#sgxCfCancel").onclick = () => finish(false);
-      ov.querySelector("#sgxCfOk").onclick = () => finish(true);
-
-      document.body.appendChild(ov);
-      ov.querySelector("#sgxCfOk").focus();
-    });
   }
 
   document.addEventListener("DOMContentLoaded", initUserChip);
