@@ -171,21 +171,18 @@
         };
         tr.querySelector(".role").onchange = (e) => patch({ role_name: e.target.value }, "Rol actualizado");
         tr.querySelector(".act").onchange = (e) => patch({ is_active: e.target.checked }, "Estado actualizado");
-        tr.querySelector(".del").onclick = async () => {
-          const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
-          const ok = await openConfirmModal({
-            title: "Eliminar cuenta",
-            message: `¿Eliminar permanentemente la cuenta "${uname}" y sus diagramas?`,
-            confirmText: "Eliminar",
-            danger: true,
-          });
-          if (!ok) return;
-          try {
-            await api("/api/auth/admin/users/" + id, { method: "DELETE" });
-            await render();
-            say("Usuario eliminado", true);
-          } catch (e) { await render(); say(e.message, false); }
-        };
+        const delBtn = tr.querySelector(".del");
+    if (delBtn) {
+      delBtn.onclick = async () => {
+        const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
+        if (!window.confirm(`¿Eliminar permanentemente la cuenta "${uname}" y sus diagramas?`)) return;
+        try {
+          await api("/api/auth/admin/users/" + id, { method: "DELETE" });
+          await render();
+          say("Usuario eliminado", true);
+        } catch (e) { await render(); say(e.message, false); }
+      };
+    }
         tr.querySelector(".pw").onclick = () => {
           const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
           openPasswordModal({
