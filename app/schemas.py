@@ -15,6 +15,8 @@ class DiagramNode(BaseModel):
     height: float = 96
     accent: str = "#38bdf8"
     badge: str | None = None
+    locked: bool = False
+    z_index: int = 0
     meta: dict[str, Any] = Field(default_factory=dict)
 
 

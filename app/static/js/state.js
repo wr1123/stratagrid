@@ -8,6 +8,7 @@ export const state = {
   edges: [],
   selectedId: null,
   selectedType: null,
+  selectedIds: [],
 };
 
 let seq = 1;
@@ -50,6 +51,7 @@ export function undoHistory() {
   state.edges = prev.edges;
   state.selectedId = null;
   state.selectedType = null;
+  state.selectedIds = [];
   return true;
 }
 
@@ -63,6 +65,7 @@ export function redoHistory() {
   state.edges = next.edges;
   state.selectedId = null;
   state.selectedType = null;
+  state.selectedIds = [];
   return true;
 }
 

@@ -12,7 +12,7 @@
       <button type="button" id="btnToggleLeft" class="mobile-only-btn" title="Componentes">☰ Nodos</button>
       <span class="brand-dot"></span>
       <strong>Arch Studio</strong>
-      <span class="badge-step">v1.0</span>
+      <span class="badge-step">v1.1</span>
     </div>
 
     <div class="doc-meta">
@@ -77,6 +77,8 @@
           <g id="layerEdges"></g>
           <g id="layerDraftEdge"></g>
           <g id="layerNodes"></g>
+          <g id="layerGuides"></g>
+          <g id="layerMarquee"></g>
           <g id="layerOverlay">
             <text id="emptyHint1" x="48" y="64" class="canvas-hint-title">Arrastra o toca un componente para agregarlo</text>
             <text id="emptyHint2" x="48" y="88" class="canvas-hint-sub">O pulsa "📂 Abrir" arriba para cargar una arquitectura de ejemplo</text>
@@ -84,7 +86,12 @@
         </g>
       </svg>
 
+      <div id="minimapBox" class="minimap-box" title="Minimapa: clic o arrastra para navegar">
+        <svg id="minimapSvg" viewBox="0 0 180 120" preserveAspectRatio="xMidYMid meet"></svg>
+      </div>
+
       <div class="align-hud" title="Organizar nodos del lienzo">
+        <button type="button" id="btnModeLasso" title="Modo selección múltiple con lazo (o Shift + arrastrar)">⬚ Lazo</button>
         <button type="button" id="btnAlignRow" title="Alinear todos los nodos en fila horizontal">═ Fila</button>
         <button type="button" id="btnAlignCol" title="Alinear todos los nodos en columna vertical">║ Col</button>
         <button type="button" id="btnDistributeH" title="Distribuir espacio horizontalmente">⫼ Distribuir</button>
@@ -169,7 +176,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-<script type="module" src="/static/js/canvas.js?v=12"></script>
+<script type="module" src="/static/js/canvas.js?v=13"></script>
   <!-- Modal Importar Docker Compose -->
   <div id="composeModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-card">

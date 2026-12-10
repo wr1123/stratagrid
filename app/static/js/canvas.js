@@ -21,6 +21,19 @@ const layerEdges = document.getElementById("layerEdges");
 const layerDraftEdge = document.getElementById("layerDraftEdge");
 const layerNodes = document.getElementById("layerNodes");
 const layerOverlay = document.getElementById("layerOverlay");
+const layerGuides = document.getElementById("layerGuides");
+const layerMarquee = document.getElementById("layerMarquee");
+const minimapBox = document.getElementById("minimapBox");
+const minimapSvg = document.getElementById("minimapSvg");
+const btnModeLasso = document.getElementById("btnModeLasso");
+let lassoMode = false;
+if (btnModeLasso) {
+  btnModeLasso.addEventListener("click", () => {
+    lassoMode = !lassoMode;
+    btnModeLasso.classList.toggle("active", lassoMode);
+    showToast(lassoMode ? "⬚ Modo Lazo activo: arrastra para seleccionar varios" : "✋ Modo Pan activo");
+  });
+}
 const zoomLabel = document.getElementById("zoomLabel");
 const paletteContainer = document.getElementById("paletteContainer");
 const inspectorContainer = document.getElementById("inspectorContainer");
@@ -39,19 +52,54 @@ function commitChange() {
   updateUndoButtons();
 }
 
+function duplicateSelectedNodes() {
+  const ids = state.selectedIds.length ? state.selectedIds : (state.selectedType === "node" && state.selectedId ? [state.selectedId] : []);
+  if (!ids.length) return;
+  const idMap = new Map();
+  const createdIds = [];
+  for (const id of ids) {
+    const node = state.nodes.find((n) => n.id === id);
+    if (!node) continue;
+    const copy = {
+      ...node,
+      id: nextId(node.kind === "group" ? "grp" : "nd"),
+      x: snap(node.x + 24),
+      y: snap(node.y + 24),
+      locked: false,
+    };
+    state.nodes.push(copy);
+    idMap.set(node.id, copy.id);
+    createdIds.push(copy.id);
+  }
+  for (const ed of [...state.edges]) {
+    if (idMap.has(ed.source) && idMap.has(ed.target)) {
+      state.edges.push({
+        ...ed,
+        id: nextId("e"),
+        source: idMap.get(ed.source),
+        target: idMap.get(ed.target),
+      });
+    }
+  }
+  state.selectedType = "node";
+  state.selectedIds = createdIds;
+  state.selectedId = createdIds[0] || null;
+  commitChange();
+  renderDiagram();
+  renderInspector();
+  showToast(createdIds.length > 1 ? `⧉ ${createdIds.length} componentes duplicados` : "⧉ Componente duplicado");
+}
+
 function duplicateNode(node) {
   if (!node) return;
-  const copy = {
-    ...node,
-    id: nextId(node.kind === "group" ? "grp" : "nd"),
-    x: snap(node.x + 20),
-    y: snap(node.y + 20),
-  };
-  state.nodes.push(copy);
-  commitChange();
-  selectItem("node", copy.id);
-  renderDiagram();
-  showToast("⧉ Componente duplicado");
+  if (state.selectedIds.length > 1 && state.selectedIds.includes(node.id)) {
+    duplicateSelectedNodes();
+    return;
+  }
+  state.selectedType = "node";
+  state.selectedId = node.id;
+  state.selectedIds = [node.id];
+  duplicateSelectedNodes();
 }
 
 function showToast(msg) {
@@ -77,6 +125,7 @@ function applyViewport() {
   const { x, y, scale } = state.viewport;
   viewportEl.setAttribute("transform", `translate(${x}, ${y}) scale(${scale})`);
   zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+  renderMinimap();
 }
 
 function screenToCanvas(clientX, clientY) {
@@ -235,16 +284,186 @@ function renderEdges() {
   }
 }
 
+function clearSmartGuides() {
+  if (layerGuides) layerGuides.innerHTML = "";
+}
+
+function computeSmartGuides(movingNode, proposedX, proposedY, ignoreIds) {
+  const THRESHOLD = 6;
+  const guides = [];
+  let bestDx = null;
+  let bestDy = null;
+  let snapX = proposedX;
+  let snapY = proposedY;
+
+  const mL = proposedX;
+  const mCx = proposedX + movingNode.width / 2;
+  const mR = proposedX + movingNode.width;
+  const mT = proposedY;
+  const mCy = proposedY + movingNode.height / 2;
+  const mB = proposedY + movingNode.height;
+
+  for (const other of state.nodes) {
+    if (ignoreIds.has(other.id)) continue;
+    const oL = other.x;
+    const oCx = other.x + other.width / 2;
+    const oR = other.x + other.width;
+    const oT = other.y;
+    const oCy = other.y + other.height / 2;
+    const oB = other.y + other.height;
+
+    const xChecks = [
+      { diff: oCx - mCx, x: oCx, kind: "center" },
+      { diff: oL - mL, x: oL, kind: "edge" },
+      { diff: oR - mR, x: oR, kind: "edge" },
+      { diff: oL - mR, x: oL, kind: "edge" },
+      { diff: oR - mL, x: oR, kind: "edge" },
+    ];
+    for (const c of xChecks) {
+      if (Math.abs(c.diff) <= THRESHOLD && (bestDx === null || Math.abs(c.diff) < Math.abs(bestDx.diff))) {
+        bestDx = { ...c, y1: Math.min(mT, oT) - 24, y2: Math.max(mB, oB) + 24 };
+      }
+    }
+
+    const yChecks = [
+      { diff: oCy - mCy, y: oCy, kind: "center" },
+      { diff: oT - mT, y: oT, kind: "edge" },
+      { diff: oB - mB, y: oB, kind: "edge" },
+      { diff: oT - mB, y: oT, kind: "edge" },
+      { diff: oB - mT, y: oB, kind: "edge" },
+    ];
+    for (const c of yChecks) {
+      if (Math.abs(c.diff) <= THRESHOLD && (bestDy === null || Math.abs(c.diff) < Math.abs(bestDy.diff))) {
+        bestDy = { ...c, x1: Math.min(mL, oL) - 24, x2: Math.max(mR, oR) + 24 };
+      }
+    }
+  }
+
+  if (bestDx) {
+    snapX = proposedX + bestDx.diff;
+    guides.push({ type: "v", x: bestDx.x, y1: bestDx.y1, y2: bestDx.y2, kind: bestDx.kind });
+  }
+  if (bestDy) {
+    snapY = proposedY + bestDy.diff;
+    guides.push({ type: "h", y: bestDy.y, x1: bestDy.x1, x2: bestDy.x2, kind: bestDy.kind });
+  }
+
+  if (layerGuides) {
+    layerGuides.innerHTML = guides
+      .map((g) =>
+        g.type === "v"
+          ? `<line class="smart-guide-line smart-guide-${g.kind}" x1="${g.x}" y1="${g.y1}" x2="${g.x}" y2="${g.y2}" />`
+          : `<line class="smart-guide-line smart-guide-${g.kind}" x1="${g.x1}" y1="${g.y}" x2="${g.x2}" y2="${g.y}" />`
+      )
+      .join("");
+  }
+  return { x: snapX, y: snapY };
+}
+
+let minimapBounds = { minX: 0, minY: 0, width: 1000, height: 650 };
+
+function renderMinimap() {
+  if (!minimapSvg) return;
+  const stageRect = svg.getBoundingClientRect();
+  if (!stageRect.width || !stageRect.height) return;
+
+  const vpLeft = -state.viewport.x / state.viewport.scale;
+  const vpTop = -state.viewport.y / state.viewport.scale;
+  const vpW = stageRect.width / state.viewport.scale;
+  const vpH = stageRect.height / state.viewport.scale;
+
+  let minX = vpLeft;
+  let minY = vpTop;
+  let maxX = vpLeft + vpW;
+  let maxY = vpTop + vpH;
+
+  for (const n of state.nodes) {
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + n.width);
+    maxY = Math.max(maxY, n.y + n.height);
+  }
+  const pad = 80;
+  minX -= pad;
+  minY -= pad;
+  const bw = Math.max(400, maxX - minX + pad);
+  const bh = Math.max(260, maxY - minY + pad);
+  minimapBounds = { minX, minY, width: bw, height: bh };
+
+  const W = 180;
+  const H = 120;
+  const s = Math.min(W / bw, H / bh);
+  const ox = (W - bw * s) / 2;
+  const oy = (H - bh * s) / 2;
+  minimapBounds.s = s;
+  minimapBounds.ox = ox;
+  minimapBounds.oy = oy;
+
+  const rectsHtml = [...state.nodes]
+    .sort((a, b) => (a.kind === "group" ? -1 : 1) - (b.kind === "group" ? -1 : 1))
+    .map((n) => {
+      const rx = ox + (n.x - minX) * s;
+      const ry = oy + (n.y - minY) * s;
+      const rw = Math.max(3, n.width * s);
+      const rh = Math.max(2.5, n.height * s);
+      const isSel = state.selectedIds.includes(n.id);
+      if (n.kind === "group") {
+        return `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="2" fill="none" stroke="${n.accent || "#38bdf8"}" stroke-width="1" stroke-dasharray="2 1.5" opacity="0.7" />`;
+      }
+      return `<rect x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="1.5" fill="${isSel ? "#38bdf8" : (n.accent || "#64748b")}" opacity="${isSel ? 1 : 0.82}" />`;
+    })
+    .join("");
+
+  const vx = ox + (vpLeft - minX) * s;
+  const vy = oy + (vpTop - minY) * s;
+  const vw = vpW * s;
+  const vh = vpH * s;
+  minimapSvg.innerHTML = `${rectsHtml}<rect class="minimap-viewport" x="${vx}" y="${vy}" width="${vw}" height="${vh}" rx="2" />`;
+}
+
+if (minimapBox && minimapSvg) {
+  let miniDragging = false;
+  const jumpToMinimapPoint = (clientX, clientY) => {
+    const r = minimapSvg.getBoundingClientRect();
+    const mx = ((clientX - r.left) / r.width) * 180;
+    const my = ((clientY - r.top) / r.height) * 120;
+    const cx = minimapBounds.minX + (mx - (minimapBounds.ox || 0)) / (minimapBounds.s || 1);
+    const cy = minimapBounds.minY + (my - (minimapBounds.oy || 0)) / (minimapBounds.s || 1);
+    const stageRect = svg.getBoundingClientRect();
+    state.viewport.x = stageRect.width / 2 - cx * state.viewport.scale;
+    state.viewport.y = stageRect.height / 2 - cy * state.viewport.scale;
+    applyViewport();
+  };
+  minimapBox.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    miniDragging = true;
+    jumpToMinimapPoint(e.clientX, e.clientY);
+    try { minimapBox.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  minimapBox.addEventListener("pointermove", (e) => {
+    if (!miniDragging) return;
+    jumpToMinimapPoint(e.clientX, e.clientY);
+  });
+  minimapBox.addEventListener("pointerup", (e) => {
+    miniDragging = false;
+    try { minimapBox.releasePointerCapture(e.pointerId); } catch (_) {}
+  });
+}
+
 function renderDiagram() {
   renderEdges();
   layerGroups.innerHTML = "";
   layerNodes.innerHTML = "";
   layerOverlay.style.display = state.nodes.length > 0 ? "none" : "block";
 
-  for (const node of state.nodes) {
-    const isSelected = state.selectedType === "node" && state.selectedId === node.id;
+  const ordered = [...state.nodes].sort((a, b) => (a.z_index || 0) - (b.z_index || 0));
+
+  for (const node of ordered) {
+    const isSelected =
+      (state.selectedType === "node" && state.selectedId === node.id) ||
+      state.selectedIds.includes(node.id);
     const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    g.setAttribute("class", `diag-node${isSelected ? " selected" : ""}`);
+    g.setAttribute("class", `diag-node${isSelected ? " selected" : ""}${node.locked ? " locked" : ""}`);
     g.setAttribute("transform", `translate(${node.x}, ${node.y})`);
     g.dataset.id = node.id;
 
@@ -279,6 +498,10 @@ function renderDiagram() {
       `;
     }
 
+    const lockHtml = node.locked
+      ? `<text class="lock-badge" x="${node.width - 18}" y="18" title="Bloqueado">🔒</text>`
+      : "";
+
     const portsHtml = `
       <circle class="node-port" data-port="top" cx="${node.width / 2}" cy="0" r="5.5" />
       <circle class="node-port" data-port="right" cx="${node.width}" cy="${node.height / 2}" r="5.5" />
@@ -287,7 +510,7 @@ function renderDiagram() {
       <rect class="resize-handle" x="${node.width - 7}" y="${node.height - 7}" width="11" height="11" rx="2.5" />
     `;
 
-    g.innerHTML = bodyHtml + portsHtml;
+    g.innerHTML = bodyHtml + lockHtml + portsHtml;
     if (node.kind === "group") {
       layerGroups.appendChild(g);
     } else {
@@ -295,6 +518,7 @@ function renderDiagram() {
     }
     attachNodeInteractions(g, node);
   }
+  renderMinimap();
 }
 
 let connectingFrom = null;
@@ -311,16 +535,13 @@ function attachNodeInteractions(el, node) {
     });
   });
 
-  let dragging = false;
-  let offset = { x: 0, y: 0 };
-
-  el.addEventListener("pointerdown", (e) => {
-    const resizeEl = el.querySelector(".resize-handle");
+  const resizeEl = el.querySelector(".resize-handle");
   if (resizeEl) {
     let resizing = false;
     let startPt = { x: 0, y: 0 };
     let startSize = { w: 0, h: 0 };
     resizeEl.addEventListener("pointerdown", (e) => {
+      if (node.locked) return;
       e.stopPropagation();
       resizing = true;
       startPt = screenToCanvas(e.clientX, e.clientY);
@@ -343,35 +564,89 @@ function attachNodeInteractions(el, node) {
     });
   }
 
-  if (e.target.classList.contains("node-port") || e.target.classList.contains("resize-handle") || e.button !== 0) return;
-    e.stopPropagation();
-    selectItem("node", node.id);
-    renderDiagram();
+  let dragging = false;
+  let dragStartPt = { x: 0, y: 0 };
+  let dragOrigins = [];
+  let moved = false;
 
-    const pt = screenToCanvas(e.clientX, e.clientY);
-    offset = { x: pt.x - node.x, y: pt.y - node.y };
+  el.addEventListener("pointerdown", (e) => {
+    if (e.target.classList.contains("node-port") || e.target.classList.contains("resize-handle") || e.button !== 0) return;
+    e.stopPropagation();
+
+    if (e.shiftKey) {
+      if (state.selectedIds.includes(node.id)) {
+        state.selectedIds = state.selectedIds.filter((id) => id !== node.id);
+      } else {
+        state.selectedIds = [...state.selectedIds, node.id];
+      }
+      state.selectedType = state.selectedIds.length ? "node" : null;
+      state.selectedId = state.selectedIds[0] || null;
+      renderDiagram();
+      renderInspector();
+      return;
+    }
+
+    if (!state.selectedIds.includes(node.id)) {
+      selectItem("node", node.id);
+      renderDiagram();
+    }
+
+    if (node.locked) {
+      showToast("🔒 Elemento bloqueado (desbloquéalo en Propiedades)");
+      return;
+    }
+
+    const targets = state.selectedIds.length > 1
+      ? state.nodes.filter((n) => state.selectedIds.includes(n.id) && !n.locked)
+      : [node];
+
+    dragStartPt = screenToCanvas(e.clientX, e.clientY);
+    dragOrigins = targets.map((n) => ({ node: n, ox: n.x, oy: n.y }));
     dragging = true;
+    moved = false;
     try { el.setPointerCapture(e.pointerId); } catch (_) {}
   });
 
   el.addEventListener("pointermove", (e) => {
     if (!dragging) return;
     const pt = screenToCanvas(e.clientX, e.clientY);
-    node.x = snap(pt.x - offset.x);
-    node.y = snap(pt.y - offset.y);
-    el.setAttribute("transform", `translate(${node.x}, ${node.y})`);
+    const rawDx = pt.x - dragStartPt.x;
+    const rawDy = pt.y - dragStartPt.y;
+    if (Math.abs(rawDx) > 1 || Math.abs(rawDy) > 1) moved = true;
+
+    const primary = dragOrigins.find((d) => d.node.id === node.id) || dragOrigins[0];
+    const ignoreIds = new Set(dragOrigins.map((d) => d.node.id));
+    const guided = computeSmartGuides(
+      primary.node,
+      snap(primary.ox + rawDx),
+      snap(primary.oy + rawDy),
+      ignoreIds
+    );
+    const dx = guided.x - primary.ox;
+    const dy = guided.y - primary.oy;
+
+    for (const item of dragOrigins) {
+      item.node.x = item.ox + dx;
+      item.node.y = item.oy + dy;
+      const domEl = svg.querySelector(`.diag-node[data-id="${item.node.id}"]`);
+      if (domEl) domEl.setAttribute("transform", `translate(${item.node.x}, ${item.node.y})`);
+    }
     renderEdges();
+    renderMinimap();
   });
 
   el.addEventListener("pointerup", (e) => {
     if (!dragging) return;
     dragging = false;
+    clearSmartGuides();
     try { el.releasePointerCapture(e.pointerId); } catch (_) {}
-    commitChange();
-    renderInspector();
+    if (moved) {
+      commitChange();
+      renderInspector();
+    }
   });
 
-  // Soporte táctil nativo directo para iOS Safari / Android Chrome (arrastrar nodo con 1 dedo)
+  // Soporte táctil nativo directo para iOS Safari / Android Chrome
   el.addEventListener("touchstart", (e) => {
     if (e.touches.length !== 1) return;
     const t = e.touches[0];
@@ -379,6 +654,8 @@ function attachNodeInteractions(el, node) {
     e.stopPropagation();
     e.preventDefault();
     selectItem("node", node.id);
+    renderDiagram();
+    if (node.locked) return;
     if (e.target.classList.contains("resize-handle")) {
       const pt = screenToCanvas(t.clientX, t.clientY);
       el._touchResize = { sx: pt.x, sy: pt.y, w: node.width, h: node.height };
@@ -404,8 +681,9 @@ function attachNodeInteractions(el, node) {
       e.stopPropagation();
       e.preventDefault();
       const pt = screenToCanvas(t.clientX, t.clientY);
-      node.x = snap(pt.x - el._touchDrag.ox);
-      node.y = snap(pt.y - el._touchDrag.oy);
+      const guided = computeSmartGuides(node, snap(pt.x - el._touchDrag.ox), snap(pt.y - el._touchDrag.oy), new Set([node.id]));
+      node.x = guided.x;
+      node.y = guided.y;
       renderDiagram();
     }
   }, { passive: false });
@@ -414,6 +692,7 @@ function attachNodeInteractions(el, node) {
     if (el._touchDrag || el._touchResize) {
       el._touchDrag = null;
       el._touchResize = null;
+      clearSmartGuides();
       commitChange();
       renderInspector();
     }
@@ -568,10 +847,58 @@ svg.addEventListener("pointerup", (e) => {
 function selectItem(type, id) {
   state.selectedType = type;
   state.selectedId = id;
+  state.selectedIds = type === "node" && id ? [id] : [];
   renderInspector();
 }
 
 function renderInspector() {
+  if (state.selectedIds.length > 1) {
+    const selNodes = state.nodes.filter((n) => state.selectedIds.includes(n.id));
+    const allLocked = selNodes.every((n) => n.locked);
+    inspectorContainer.innerHTML = `
+      <div class="placeholder-box" style="text-align:left;">
+        <p><strong>${selNodes.length} elementos seleccionados</strong></p>
+        <p class="muted">Arrastra cualquiera para moverlos en bloque o usa las acciones rápidas:</p>
+      </div>
+      <div class="layer-actions" style="margin-top:10px;">
+        <button type="button" id="btnMultiRow" class="btn-ghost">═ Fila</button>
+        <button type="button" id="btnMultiCol" class="btn-ghost">║ Col</button>
+        <button type="button" id="btnMultiDist" class="btn-ghost">⫼ Dist.</button>
+      </div>
+      <div class="btn-row-actions" style="margin-top:8px;">
+        <button type="button" id="btnMultiLock" class="btn-ghost">${allLocked ? "🔓 Desbloquear" : "🔒 Bloquear"}</button>
+        <button type="button" id="btnMultiDup" class="btn-ghost">⧉ Duplicar</button>
+      </div>
+      <div class="btn-row-actions" style="margin-top:8px;">
+        <button type="button" id="btnMultiDel" class="btn-danger" style="width:100%;">Eliminar seleccionados</button>
+      </div>
+    `;
+    document.getElementById("btnMultiRow").addEventListener("click", () => document.getElementById("btnAlignRow")?.click());
+    document.getElementById("btnMultiCol").addEventListener("click", () => document.getElementById("btnAlignCol")?.click());
+    document.getElementById("btnMultiDist").addEventListener("click", () => document.getElementById("btnDistributeH")?.click());
+    document.getElementById("btnMultiDup").addEventListener("click", () => duplicateSelectedNodes());
+    document.getElementById("btnMultiLock").addEventListener("click", () => {
+      const next = !allLocked;
+      for (const n of selNodes) n.locked = next;
+      commitChange();
+      renderDiagram();
+      renderInspector();
+      showToast(next ? "🔒 Selección bloqueada" : "🔓 Selección desbloqueada");
+    });
+    document.getElementById("btnMultiDel").addEventListener("click", () => {
+      const toDel = new Set(selNodes.filter((n) => !n.locked).map((n) => n.id));
+      state.nodes = state.nodes.filter((n) => !toDel.has(n.id));
+      state.edges = state.edges.filter((ed) => !toDel.has(ed.source) && !toDel.has(ed.target));
+      state.selectedIds = state.selectedIds.filter((id) => !toDel.has(id));
+      state.selectedId = state.selectedIds[0] || null;
+      state.selectedType = state.selectedId ? "node" : null;
+      commitChange();
+      renderDiagram();
+      renderInspector();
+    });
+    return;
+  }
+
   if (!state.selectedId) {
     inspectorContainer.innerHTML = `
       <div class="placeholder-box">
@@ -631,6 +958,14 @@ function renderInspector() {
           <input type="number" id="propHeight" min="60" max="700" step="10" value="${node.height}" />
         </div>
       </div>
+      <div class="prop-group">
+        <label>Capa y bloqueo</label>
+        <div class="layer-actions">
+          <button type="button" id="btnToggleLock" class="btn-ghost ${node.locked ? "locked-on" : ""}">${node.locked ? "🔒 Fijo" : "🔓 Libre"}</button>
+          <button type="button" id="btnBringFront" class="btn-ghost">⬆ Frente</button>
+          <button type="button" id="btnSendBack" class="btn-ghost">⬇ Fondo</button>
+        </div>
+      </div>
       <div class="btn-row-actions">
         <button type="button" id="btnDuplicateNode" class="btn-ghost">⧉ Duplicar</button>
         <button type="button" id="btnDeleteNode" class="btn-danger">Eliminar</button>
@@ -657,6 +992,27 @@ function renderInspector() {
     document.getElementById("propHeight").addEventListener("input", (e) => {
       node.height = Math.max(60, Number(e.target.value) || 96);
       renderDiagram();
+    });
+    document.getElementById("btnToggleLock").addEventListener("click", () => {
+      node.locked = !node.locked;
+      commitChange();
+      renderDiagram();
+      renderInspector();
+      showToast(node.locked ? "🔒 Contenedor/nodo bloqueado" : "🔓 Desbloqueado");
+    });
+    document.getElementById("btnBringFront").addEventListener("click", () => {
+      const maxZ = Math.max(0, ...state.nodes.map((n) => n.z_index || 0));
+      node.z_index = maxZ + 1;
+      commitChange();
+      renderDiagram();
+      showToast("⬆ Enviado al frente");
+    });
+    document.getElementById("btnSendBack").addEventListener("click", () => {
+      const minZ = Math.min(0, ...state.nodes.map((n) => n.z_index || 0));
+      node.z_index = minZ - 1;
+      commitChange();
+      renderDiagram();
+      showToast("⬇ Enviado al fondo");
     });
     inspectorContainer.querySelectorAll(".swatch").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1067,9 +1423,47 @@ let isPanning = false;
 let panStart = { x: 0, y: 0 };
 
 svg.addEventListener("pointerdown", (e) => {
-  if (e.target.id === "gridBackdrop" || e.target === svg || e.button === 1) {
+  const isBg = e.target.id === "gridBackdrop" || e.target === svg;
+  if (isBg && e.button === 0 && (e.shiftKey || lassoMode)) {
+    const start = screenToCanvas(e.clientX, e.clientY);
+    const onMove = (ev) => {
+      const cur = screenToCanvas(ev.clientX, ev.clientY);
+      const x = Math.min(start.x, cur.x);
+      const y = Math.min(start.y, cur.y);
+      const w = Math.abs(cur.x - start.x);
+      const h = Math.abs(cur.y - start.y);
+      if (layerMarquee) {
+        layerMarquee.innerHTML = `<rect class="marquee-rect" x="${x}" y="${y}" width="${w}" height="${h}" rx="4" />`;
+      }
+    };
+    const onUp = (ev) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (layerMarquee) layerMarquee.innerHTML = "";
+      const cur = screenToCanvas(ev.clientX, ev.clientY);
+      const x1 = Math.min(start.x, cur.x);
+      const y1 = Math.min(start.y, cur.y);
+      const x2 = Math.max(start.x, cur.x);
+      const y2 = Math.max(start.y, cur.y);
+      const hit = state.nodes
+        .filter((n) => !n.locked && n.x + n.width >= x1 && n.x <= x2 && n.y + n.height >= y1 && n.y <= y2)
+        .map((n) => n.id);
+      state.selectedIds = hit;
+      state.selectedId = hit[0] || null;
+      state.selectedType = hit.length ? "node" : null;
+      renderDiagram();
+      renderInspector();
+      if (hit.length) showToast(`⬚ ${hit.length} elemento(s) seleccionado(s)`);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return;
+  }
+
+  if (isBg || e.button === 1) {
     state.selectedId = null;
     state.selectedType = null;
+    state.selectedIds = [];
     renderDiagram();
     renderInspector();
     isPanning = true;
@@ -1158,32 +1552,35 @@ function performRedo() {
 btnUndo?.addEventListener("click", performUndo);
 btnRedo?.addEventListener("click", performRedo);
 
+function getAlignTargets() {
+  if (state.selectedIds.length >= 2) {
+    return state.nodes.filter((n) => state.selectedIds.includes(n.id) && !n.locked);
+  }
+  return state.nodes.filter((n) => n.kind !== "group" && !n.locked);
+}
+
 document.getElementById("btnAlignRow")?.addEventListener("click", () => {
-  const items = state.nodes.filter((n) => n.kind !== "group");
+  const items = getAlignTargets();
   if (items.length < 2) return;
-  const ref = state.selectedType === "node"
-    ? items.find((n) => n.id === state.selectedId) || items[0]
-    : items[0];
+  const ref = items.find((n) => n.id === state.selectedId) || items[0];
   for (const n of items) n.y = snap(ref.y);
   commitChange();
   renderDiagram();
-  showToast("═ Nodos alineados en fila");
+  showToast(`═ ${items.length} nodos alineados en fila`);
 });
 
 document.getElementById("btnAlignCol")?.addEventListener("click", () => {
-  const items = state.nodes.filter((n) => n.kind !== "group");
+  const items = getAlignTargets();
   if (items.length < 2) return;
-  const ref = state.selectedType === "node"
-    ? items.find((n) => n.id === state.selectedId) || items[0]
-    : items[0];
+  const ref = items.find((n) => n.id === state.selectedId) || items[0];
   for (const n of items) n.x = snap(ref.x);
   commitChange();
   renderDiagram();
-  showToast("║ Nodos alineados en columna");
+  showToast(`║ ${items.length} nodos alineados en columna`);
 });
 
 document.getElementById("btnDistributeH")?.addEventListener("click", () => {
-  const items = [...state.nodes.filter((n) => n.kind !== "group")].sort((a, b) => a.x - b.x);
+  const items = [...getAlignTargets()].sort((a, b) => a.x - b.x);
   if (items.length < 3) return;
   const minX = items[0].x;
   const maxX = items[items.length - 1].x;
@@ -1191,39 +1588,48 @@ document.getElementById("btnDistributeH")?.addEventListener("click", () => {
   items.forEach((n, i) => { n.x = snap(minX + step * i); });
   commitChange();
   renderDiagram();
-  showToast("⫼ Nodos distribuidos equitativamente");
+  showToast(`⫼ ${items.length} nodos distribuidos equitativamente`);
 });
 
 document.addEventListener("keydown", (e) => {
+  const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
     e.preventDefault();
-    if (state.selectedType === "node" && state.selectedId) {
-      duplicateNode(state.nodes.find((n) => n.id === state.selectedId));
-    }
+    duplicateSelectedNodes();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !inField) {
     e.preventDefault();
     performUndo();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
+  if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z")) && !inField) {
     e.preventDefault();
     performRedo();
     return;
   }
-  if ((e.key === "Delete" || e.key === "Backspace") && document.activeElement.tagName !== "INPUT") {
-    if (state.selectedType === "node" && state.selectedId) {
-      state.nodes = state.nodes.filter((n) => n.id !== state.selectedId);
-      state.edges = state.edges.filter((ed) => ed.source !== state.selectedId && ed.target !== state.selectedId);
-      state.selectedId = null;
-      state.selectedType = null;
+  if ((e.key === "Delete" || e.key === "Backspace") && !inField) {
+    if (state.selectedIds.length) {
+      const toDel = new Set(
+        state.nodes.filter((n) => state.selectedIds.includes(n.id) && !n.locked).map((n) => n.id)
+      );
+      if (!toDel.size) {
+        showToast("🔒 Los elementos seleccionados están bloqueados");
+        return;
+      }
+      state.nodes = state.nodes.filter((n) => !toDel.has(n.id));
+      state.edges = state.edges.filter((ed) => !toDel.has(ed.source) && !toDel.has(ed.target));
+      state.selectedIds = state.selectedIds.filter((id) => !toDel.has(id));
+      state.selectedId = state.selectedIds[0] || null;
+      state.selectedType = state.selectedId ? "node" : null;
+      commitChange();
       renderDiagram();
       renderInspector();
     } else if (state.selectedType === "edge" && state.selectedId) {
       state.edges = state.edges.filter((ed) => ed.id !== state.selectedId);
       state.selectedId = null;
       state.selectedType = null;
+      commitChange();
       renderEdges();
       renderInspector();
     }
