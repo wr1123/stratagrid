@@ -256,3 +256,166 @@ export function exportSvgToPng(docState, options = {}) {
     img.src = url;
   });
 }
+
+
+export function generateMermaid(docState, direction = "LR") {
+  const safeId = (raw) => {
+    const clean = String(raw || "n").replace(/[^a-zA-Z0-9_]/g, "_");
+    return /^[0-9]/.test(clean) ? `n_${clean}` : clean;
+  };
+  const escMermaid = (s = "") => String(s).replaceAll('"', "'").replaceAll("\n", " ").trim();
+
+  const groups = docState.nodes.filter((n) => n.kind === "group");
+  const normals = docState.nodes.filter((n) => n.kind !== "group");
+
+  const nodeLabel = (n) => {
+    const t = escMermaid(n.title || n.id);
+    const sub = escMermaid(n.subtitle || "");
+    const full = sub ? `${t}<br/>${sub}` : t;
+    const dbIcons = new Set(["postgres", "mysql", "mongo", "redis", "vector", "duckdb", "s3"]);
+    if (dbIcons.has(n.icon)) return `${safeId(n.id)}[("${full}")]`;
+    if (n.kind === "note") return `${safeId(n.id)}(["${full}"])`;
+    return `${safeId(n.id)}["${full}"]`;
+  };
+
+  const lines = [`flowchart ${direction}`];
+  const groupedIds = new Set();
+
+  for (const g of groups) {
+    const inside = normals.filter((n) => {
+      const cx = n.x + n.width / 2;
+      const cy = n.y + n.height / 2;
+      return cx >= g.x && cx <= g.x + g.width && cy >= g.y && cy <= g.y + g.height;
+    });
+    if (!inside.length) continue;
+    lines.push(`  subgraph ${safeId(g.id)}["${escMermaid(g.title)}"]`);
+    for (const n of inside) {
+      groupedIds.add(n.id);
+      lines.push(`    ${nodeLabel(n)}`);
+    }
+    lines.push("  end");
+  }
+
+  for (const n of normals) {
+    if (!groupedIds.has(n.id)) {
+      lines.push(`  ${nodeLabel(n)}`);
+    }
+  }
+
+  for (const e of docState.edges) {
+    const s = safeId(e.source);
+    const t = safeId(e.target);
+    let arrow = "-->";
+    if (e.line_style === "dashed" || e.line_style === "dotted") arrow = "-.->";
+    else if (e.line_style === "thick") arrow = "==>";
+    else if (e.arrow_start && e.arrow_start !== "none" && e.arrow_end !== "none") arrow = "<-->";
+    const lbl = escMermaid(e.label || "");
+    lines.push(lbl ? `  ${s} ${arrow}|"${lbl}"| ${t}` : `  ${s} ${arrow} ${t}`);
+  }
+
+  return lines.join("\n");
+}
+
+export function generateDrawioXml(docState) {
+  const isDark = docState.theme === "dark";
+  const cardFill = isDark ? "#111827" : "#ffffff";
+  const cardStroke = isDark ? "#334155" : "#cbd5e1";
+  const fontColor = isDark ? "#f1f5f9" : "#0f172a";
+  const edgeDefault = isDark ? "#94a3b8" : "#475569";
+
+  const idMap = new Map();
+  let cellId = 2;
+  for (const n of docState.nodes) idMap.set(n.id, String(cellId++));
+
+  const cells = [
+    '        <mxCell id="0" />',
+    '        <mxCell id="1" parent="0" />',
+  ];
+
+  const ordered = [...docState.nodes].sort((a, b) => (a.kind === "group" ? -1 : 1) - (b.kind === "group" ? -1 : 1));
+  for (const n of ordered) {
+    const cid = idMap.get(n.id);
+    const val = escapeXml(n.subtitle ? `${n.title}\n${n.subtitle}` : n.title);
+    const accent = n.accent || "#38bdf8";
+    let style = "";
+    if (n.kind === "group") {
+      style = `rounded=1;whiteSpace=wrap;html=1;dashed=1;dashPattern=6 4;fillColor=none;strokeColor=${accent};strokeWidth=1.5;fontColor=${accent};verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;fontStyle=1;container=1;`;
+    } else {
+      style = `rounded=1;whiteSpace=wrap;html=1;fillColor=${cardFill};strokeColor=${accent};strokeWidth=1.5;fontColor=${fontColor};arcSize=14;fontSize=12;`;
+    }
+    cells.push(
+      `        <mxCell id="${cid}" value="${val}" style="${style}" vertex="1" parent="1">
+` +
+      `          <mxGeometry x="${Math.round(n.x)}" y="${Math.round(n.y)}" width="${Math.round(n.width)}" height="${Math.round(n.height)}" as="geometry" />
+` +
+      `        </mxCell>`
+    );
+  }
+
+  for (const e of docState.edges) {
+    const src = idMap.get(e.source);
+    const tgt = idMap.get(e.target);
+    if (!src || !tgt) continue;
+    const eid = String(cellId++);
+    const color = e.color || edgeDefault;
+    const edgeStyle = e.routing === "orthogonal" ? "edgeStyle=orthogonalEdgeStyle;" : (e.routing === "bezier" ? "curved=1;" : "");
+    const dashed = (e.line_style === "dashed" || e.line_style === "dotted") ? "dashed=1;" : "";
+    const endArrow = e.arrow_end === "none" ? "endArrow=none;" : "endArrow=classic;";
+    const startArrow = e.arrow_start && e.arrow_start !== "none" ? "startArrow=classic;" : "startArrow=none;";
+    const style = `${edgeStyle}${dashed}${startArrow}${endArrow}rounded=1;html=1;strokeColor=${color};strokeWidth=1.5;fontColor=${fontColor};`;
+    cells.push(
+      `        <mxCell id="${eid}" value="${escapeXml(e.label || "")}" style="${style}" edge="1" parent="1" source="${src}" target="${tgt}">
+` +
+      `          <mxGeometry relative="1" as="geometry" />
+` +
+      `        </mxCell>`
+    );
+  }
+
+  const title = escapeXml(docState.title || "Arch Diagram Studio");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="Arch Diagram Studio" agent="Arch Diagram Studio v1.2" version="24.0.0">
+  <diagram id="arch_studio_1" name="${title}">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="${docState.gridSize || 20}" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+${cells.join("\n")}
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>`;
+}
+
+export function exportSvgToPdf(docState, options = {}) {
+  const svgString = generateCleanSvg(docState, options);
+  const viewBoxMatch = svgString.match(/viewBox="([-\d.\s]+)"/);
+  const parts = viewBoxMatch ? viewBoxMatch[1].trim().split(/\s+/).map(Number) : [0, 0, 1000, 600];
+  const w = Math.max(400, Math.ceil(parts[2] || 1000));
+  const h = Math.max(300, Math.ceil(parts[3] || 600));
+  const bg = options.transparentBg ? "#ffffff" : ((options.theme || docState.theme) === "dark" ? "#0b0f17" : "#f8fafc");
+
+  const win = window.open("", "_blank", "width=1100,height=780");
+  if (!win) {
+    throw new Error("Permite ventanas emergentes para exportar a PDF vectorial");
+  }
+  win.document.open();
+  win.document.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeXml(docState.title || "Arquitectura")}</title>
+  <style>
+    @page { size: ${w + 48}px ${h + 48}px; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 24px; background: ${bg}; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+    svg { max-width: 100%; max-height: 100%; height: auto; }
+  </style>
+</head>
+<body>
+  ${svgString}
+  <script>
+    window.onload = () => { setTimeout(() => { window.print(); }, 180); };
+  </script>
+</body>
+</html>`);
+  win.document.close();
+}

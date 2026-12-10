@@ -10,7 +10,7 @@ import {
   getStrokeAttrs,
   ensureArrowMarker,
 } from "./connectors.js";
-import { generateCleanSvg, generateHtmlSnippet, exportSvgToPng } from "./exporter.js";
+import { generateCleanSvg, generateHtmlSnippet, exportSvgToPng, generateMermaid, generateDrawioXml, exportSvgToPdf } from "./exporter.js";
 
 const stage = document.getElementById("canvasStage");
 const svg = document.getElementById("diagramSvg");
@@ -1184,18 +1184,30 @@ const exportModal = document.getElementById("exportModal");
 const exportCodeArea = document.getElementById("exportCodeArea");
 const expFormatHtml = document.getElementById("expFormatHtml");
 const expFormatSvg = document.getElementById("expFormatSvg");
+const expFormatMermaid = document.getElementById("expFormatMermaid");
 const expTransparent = document.getElementById("expTransparent");
 let exportMode = "html";
+
+function setExportMode(mode) {
+  exportMode = mode;
+  expFormatHtml?.classList.toggle("active", mode === "html");
+  expFormatSvg?.classList.toggle("active", mode === "svg");
+  expFormatMermaid?.classList.toggle("active", mode === "mermaid");
+  refreshExportCode();
+}
 
 function refreshExportCode() {
   const opts = {
     theme: state.theme,
     transparentBg: expTransparent.checked,
   };
-  exportCodeArea.value =
-    exportMode === "html"
-      ? generateHtmlSnippet(state, opts)
-      : generateCleanSvg(state, opts);
+  if (exportMode === "html") {
+    exportCodeArea.value = generateHtmlSnippet(state, opts);
+  } else if (exportMode === "svg") {
+    exportCodeArea.value = generateCleanSvg(state, opts);
+  } else {
+    exportCodeArea.value = generateMermaid(state, "LR");
+  }
 }
 
 document.getElementById("btnExportHtml").addEventListener("click", () => {
@@ -1207,19 +1219,9 @@ document.getElementById("btnCloseExport").addEventListener("click", () => {
   exportModal.classList.add("hidden");
 });
 
-expFormatHtml.addEventListener("click", () => {
-  exportMode = "html";
-  expFormatHtml.classList.add("active");
-  expFormatSvg.classList.remove("active");
-  refreshExportCode();
-});
-
-expFormatSvg.addEventListener("click", () => {
-  exportMode = "svg";
-  expFormatSvg.classList.add("active");
-  expFormatHtml.classList.remove("active");
-  refreshExportCode();
-});
+expFormatHtml.addEventListener("click", () => setExportMode("html"));
+expFormatSvg.addEventListener("click", () => setExportMode("svg"));
+expFormatMermaid?.addEventListener("click", () => setExportMode("mermaid"));
 
 expTransparent.addEventListener("change", refreshExportCode);
 
@@ -1271,6 +1273,24 @@ document.getElementById("btnDownloadSvg").addEventListener("click", () => {
     transparentBg: expTransparent.checked,
   });
   triggerDownload("arquitectura.svg", svgOnly, "image/svg+xml");
+});
+
+document.getElementById("btnDownloadDrawio")?.addEventListener("click", () => {
+  const xml = generateDrawioXml(state);
+  triggerDownload("arquitectura.drawio", xml, "application/xml");
+  showToast("✓ Descargado arquitectura.drawio");
+});
+
+document.getElementById("btnDownloadPdf")?.addEventListener("click", () => {
+  try {
+    exportSvgToPdf(state, {
+      theme: state.theme,
+      transparentBg: expTransparent.checked,
+    });
+    showToast("🖨 Usa 'Guardar como PDF' en la ventana de impresión");
+  } catch (err) {
+    showToast(err.message || "No se pudo abrir la vista PDF");
+  }
 });
 
 document.getElementById("btnDownloadJson").addEventListener("click", () => {
@@ -1416,6 +1436,126 @@ document.getElementById("btnLoadSampleInfra").addEventListener("click", () => {
       { id: "ie5", source: "b1", target: "d3", source_port: "right", target_port: "left", routing: "orthogonal", line_style: "dashed", arrow_start: "circle", arrow_end: "stealth", label: "/v1/chat", animated: true },
     ],
   });
+});
+
+// Plantilla 3: RAG Pipeline + IA Local
+document.getElementById("btnLoadSampleRag")?.addEventListener("click", () => {
+  loadDocumentObject({
+    title: "RAG Pipeline · IA Local (Ollama + ChromaDB)",
+    theme: state.theme,
+    nodes: [
+      { id: "rg1", kind: "group", icon: "stage", title: "Ingesta & Embeddings", subtitle: "Indexación documental", x: 30, y: 30, width: 390, height: 170, accent: "#8b5cf6", z_index: -1 },
+      { id: "rg2", kind: "group", icon: "stage", title: "Consulta & Generación RAG", subtitle: "Inferencia en tiempo real", x: 30, y: 230, width: 830, height: 180, accent: "#10b981", z_index: -1 },
+      { id: "r1", kind: "node", icon: "s3", title: "Documentos S3", subtitle: "PDF / Markdown", x: 55, y: 80, width: 140, height: 94, accent: "#f97316", glyphColor: "#ffffff" },
+      { id: "r2", kind: "node", icon: "vector", title: "ChromaDB", subtitle: "Índice Vectorial", x: 255, y: 80, width: 140, height: 94, accent: "#8b5cf6", glyphColor: "#ffffff" },
+      { id: "r3", kind: "node", icon: "user", title: "Usuario", subtitle: "Chat Web", x: 55, y: 285, width: 130, height: 94, accent: "#6366f1", glyphColor: "#ffffff" },
+      { id: "r4", kind: "node", icon: "fastapi", title: "API RAG", subtitle: "FastAPI / LangChain", x: 255, y: 285, width: 150, height: 94, accent: "#0d9488", glyphColor: "#ffffff" },
+      { id: "r5", kind: "node", icon: "rag", title: "Orquestador RAG", subtitle: "Contexto + Prompt", x: 475, y: 285, width: 150, height: 94, accent: "#a855f7", glyphColor: "#ffffff" },
+      { id: "r6", kind: "node", icon: "ollama", title: "Ollama LLM", subtitle: "Llama 3 / Qwen", x: 690, y: 285, width: 145, height: 94, accent: "#ec4899", glyphColor: "#ffffff" },
+    ],
+    edges: [
+      { id: "re1", source: "r1", target: "r2", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "Chunks + Embed" },
+      { id: "re2", source: "r3", target: "r4", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "Query" },
+      { id: "re3", source: "r4", target: "r5", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "Top-K" },
+      { id: "re4", source: "r2", target: "r5", source_port: "bottom", target_port: "top", routing: "orthogonal", line_style: "dashed", arrow_start: "circle", arrow_end: "stealth", label: "Similitud", animated: true },
+      { id: "re5", source: "r5", target: "r6", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "Prompt + Docs", animated: true },
+    ],
+  });
+});
+
+// Plantilla 4: Streaming & Big Data (Kafka + Spark + S3)
+document.getElementById("btnLoadSampleStreaming")?.addEventListener("click", () => {
+  loadDocumentObject({
+    title: "Streaming & Lakehouse · Kafka + Apache Spark + S3",
+    theme: state.theme,
+    nodes: [
+      { id: "sg_lh", kind: "group", icon: "stage", title: "Data Lakehouse", subtitle: "Parquet / Iceberg", x: 460, y: 30, width: 390, height: 310, accent: "#f59e0b", z_index: -1 },
+      { id: "s1", kind: "node", icon: "api", title: "Eventos IoT / App", subtitle: "Productores JSON", x: 40, y: 140, width: 145, height: 94, accent: "#0ea5e9", glyphColor: "#ffffff" },
+      { id: "s2", kind: "node", icon: "kafka", title: "Apache Kafka", subtitle: "Tópicos particionados", x: 245, y: 140, width: 150, height: 94, accent: "#334155", glyphColor: "#ffffff" },
+      { id: "s3", kind: "node", icon: "spark", title: "Apache Spark", subtitle: "Structured Streaming", x: 485, y: 80, width: 150, height: 94, accent: "#e25a1c", glyphColor: "#ffffff" },
+      { id: "s4", kind: "node", icon: "s3", title: "S3 / MinIO", subtitle: "Bronze / Silver / Gold", x: 685, y: 80, width: 145, height: 94, accent: "#f97316", glyphColor: "#ffffff" },
+      { id: "s5", kind: "node", icon: "duckdb", title: "DuckDB + dbt", subtitle: "Modelado analítico", x: 485, y: 220, width: 150, height: 94, accent: "#eab308", glyphColor: "#111827" },
+      { id: "s6", kind: "node", icon: "echarts", title: "BI / Dashboards", subtitle: "ECharts / Grafana", x: 685, y: 220, width: 145, height: 94, accent: "#6366f1", glyphColor: "#ffffff" },
+    ],
+    edges: [
+      { id: "se1", source: "s1", target: "s2", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "Events/s", animated: true },
+      { id: "se2", source: "s2", target: "s3", source_port: "right", target_port: "left", routing: "orthogonal", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "Consumer", animated: true },
+      { id: "se3", source: "s3", target: "s4", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "Parquet" },
+      { id: "se4", source: "s4", target: "s5", source_port: "bottom", target_port: "right", routing: "orthogonal", line_style: "dashed", arrow_start: "none", arrow_end: "stealth", label: "SQL" },
+      { id: "se5", source: "s5", target: "s6", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "KPIs" },
+    ],
+  });
+});
+
+// Plantilla 5: Kubernetes + CI/CD + Observabilidad
+document.getElementById("btnLoadSampleK8s")?.addEventListener("click", () => {
+  loadDocumentObject({
+    title: "Kubernetes Cluster · CI/CD + Observabilidad",
+    theme: state.theme,
+    nodes: [
+      { id: "kg1", kind: "group", icon: "network", title: "Kubernetes Cluster (Prod)", subtitle: "Namespace: app-prod", x: 240, y: 30, width: 610, height: 320, accent: "#326ce5", z_index: -1 },
+      { id: "k1", kind: "node", icon: "git", title: "Git / Actions", subtitle: "Build & Push OCI", x: 40, y: 90, width: 145, height: 94, accent: "#f05032", glyphColor: "#ffffff" },
+      { id: "k2", kind: "node", icon: "traefik", title: "Ingress Traefik", subtitle: "TLS Let's Encrypt", x: 270, y: 90, width: 145, height: 94, accent: "#10b981", glyphColor: "#ffffff" },
+      { id: "k3", kind: "node", icon: "k8s", title: "Pods Microservicios", subtitle: "HPA 2..10 réplicas", x: 475, y: 90, width: 155, height: 94, accent: "#326ce5", glyphColor: "#ffffff" },
+      { id: "k4", kind: "node", icon: "postgres", title: "PostgreSQL HA", subtitle: "StatefulSet + PVC", x: 685, y: 90, width: 145, height: 94, accent: "#3b82f6", glyphColor: "#ffffff" },
+      { id: "k5", kind: "node", icon: "sso", title: "Authentik SSO", subtitle: "OIDC / JWT", x: 270, y: 230, width: 145, height: 94, accent: "#fd4b2d", glyphColor: "#ffffff" },
+      { id: "k6", kind: "node", icon: "grafana", title: "Grafana + Prom", subtitle: "Métricas & Alertas", x: 475, y: 230, width: 155, height: 94, accent: "#f46800", glyphColor: "#ffffff" },
+    ],
+    edges: [
+      { id: "ke1", source: "k1", target: "k3", source_port: "right", target_port: "top", routing: "orthogonal", line_style: "dashed", arrow_start: "none", arrow_end: "stealth", label: "Deploy" },
+      { id: "ke2", source: "k2", target: "k3", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "HTTP/2" },
+      { id: "ke3", source: "k2", target: "k5", source_port: "bottom", target_port: "top", routing: "orthogonal", line_style: "dotted", arrow_start: "none", arrow_end: "open", label: "Auth" },
+      { id: "ke4", source: "k3", target: "k4", source_port: "right", target_port: "left", routing: "bezier", line_style: "solid", arrow_start: "none", arrow_end: "stealth", label: "TCP 5432" },
+      { id: "ke5", source: "k3", target: "k6", source_port: "bottom", target_port: "top", routing: "orthogonal", line_style: "dashed", arrow_start: "none", arrow_end: "stealth", label: "/metrics", animated: true },
+    ],
+  });
+});
+
+// --- Importar Mermaid ---
+const mermaidModal = document.getElementById("mermaidModal");
+const mermaidTextarea = document.getElementById("mermaidTextarea");
+document.getElementById("btnImportMermaid")?.addEventListener("click", () => {
+  mermaidModal?.classList.remove("hidden");
+  mermaidTextarea?.focus();
+});
+document.getElementById("btnCloseMermaid")?.addEventListener("click", () => {
+  mermaidModal?.classList.add("hidden");
+});
+mermaidModal?.addEventListener("click", (e) => {
+  if (e.target === mermaidModal) mermaidModal.classList.add("hidden");
+});
+document.getElementById("btnMermaidSample")?.addEventListener("click", () => {
+  if (!mermaidTextarea) return;
+  mermaidTextarea.value = `flowchart LR
+  U[Usuario Web] -->|HTTPS| P[Traefik Proxy]
+  subgraph Backend
+    P --> API[FastAPI App]
+    API --> W[PySpark Worker]
+  end
+  API --> DB[(PostgreSQL)]
+  API -.-> R[(Redis Cache)]
+  W --> S3[(S3 Lakehouse)]`;
+});
+document.getElementById("btnRunMermaidImport")?.addEventListener("click", async () => {
+  const code = (mermaidTextarea?.value || "").trim();
+  if (!code) {
+    showToast("Pega primero un diagrama Mermaid");
+    return;
+  }
+  try {
+    const res = await fetch("/api/import/mermaid", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mermaid: code, title: "Arquitectura Mermaid" }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Error al parsear Mermaid");
+    loadDocumentObject(data);
+    mermaidModal?.classList.add("hidden");
+    showToast(`🧜 Mermaid importado (${data.nodes.length} elementos)`);
+  } catch (err) {
+    showToast(err.message || "Error al importar Mermaid");
+  }
 });
 
 // --- Pan & Zoom ---
@@ -1641,3 +1781,56 @@ renderPalette();
 renderDiagram();
 renderInspector();
 applyViewport();
+
+
+// --- Control unificado de modales (Cerrar con ✕ / fondo / Esc + Limpiar código) ---
+(() => {
+  const modalIds = ["composeModal", "mermaidModal", "exportModal", "openModal"];
+  const closeModal = (id) => document.getElementById(id)?.classList.add("hidden");
+  const closeAllModals = () => modalIds.forEach(closeModal);
+
+  document.getElementById("btnCloseCompose")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeModal("composeModal");
+  });
+  document.getElementById("btnCloseMermaid")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeModal("mermaidModal");
+  });
+
+  document.getElementById("btnImportCompose")?.addEventListener("click", () => {
+    closeModal("mermaidModal");
+    document.getElementById("composeModal")?.classList.remove("hidden");
+    document.getElementById("composeTextarea")?.focus();
+  });
+  document.getElementById("btnImportMermaid")?.addEventListener("click", () => {
+    closeModal("composeModal");
+    document.getElementById("mermaidModal")?.classList.remove("hidden");
+    document.getElementById("mermaidTextarea")?.focus();
+  });
+
+  modalIds.forEach((id) => {
+    const el = document.getElementById(id);
+    el?.addEventListener("click", (e) => {
+      if (e.target === el) closeModal(id);
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeAllModals();
+  });
+
+  document.getElementById("btnClearCompose")?.addEventListener("click", () => {
+    const ta = document.getElementById("composeTextarea");
+    const fi = document.getElementById("composeFileInput");
+    if (ta) { ta.value = ""; ta.focus(); }
+    if (fi) fi.value = "";
+    showToast("🧹 Código Compose limpiado");
+  });
+
+  document.getElementById("btnClearMermaid")?.addEventListener("click", () => {
+    const ta = document.getElementById("mermaidTextarea");
+    if (ta) { ta.value = ""; ta.focus(); }
+    showToast("🧹 Código Mermaid limpiado");
+  });
+})();

@@ -109,3 +109,107 @@ arch-diagram-studio/
 ## Licencia
 
 MIT License.
+
+---
+
+## Ejemplos listos para importar (Mermaid y Docker Compose)
+
+Puedes copiar cualquiera de estos bloques y pegarlos en **🧜 Mermaid** o **📄 Compose** en la barra superior para generar el diagrama automáticamente con detección de iconos y contenedores (`subgraph`).
+
+### 1. Pipeline Medallion + Dagster + FastAPI (`flowchart LR`)
+
+```mermaid
+flowchart LR
+  API[Open-Meteo API<br/>Datos horarios] -->|JSON| BR[Bronze<br/>Garage S3 Crudo]
+  subgraph Lakehouse Medallion
+    BR --> SI[Silver<br/>Parquet Limpio]
+    SI --> GO[Gold<br/>dbt + 10 pruebas]
+  end
+  DAG[Dagster<br/>Orquestador horario] -.->|Ejecuta| BR
+  DAG -.->|Transforma| SI
+  DAG -.->|Valida| GO
+  GO --> FAST[FastAPI<br/>lake-api REST]
+  FAST -->|HTTP + Cache| DJ[Django + ECharts<br/>Observatorio Clima]
+```
+
+### 2. Topología Homelab Multi-VM en Proxmox (`subgraph`)
+
+```mermaid
+flowchart LR
+  U[Usuario<br/>Internet HTTPS] -->|Tunnel| CF[Traefik + Cloudflared<br/>Reverse Proxy]
+
+  subgraph VM core - Produccion
+    CF --> DJ[Django Portfolio<br/>:8095]
+    CF --> GIT[Gitea<br/>Git Server]
+    CF --> GRAF[Grafana + Prometheus<br/>Monitoreo]
+    CF -.->|OIDC| SSO[Authentik SSO<br/>Identidad]
+  end
+
+  subgraph VM data-ml - Datos e IA
+    HUB[Nginx Projects Hub<br/>:8100] --> OLL[Ollama LLM<br/>Inferencia GPU]
+    HUB --> CHR[(ChromaDB<br/>Vectores)]
+    HUB --> S3[(Garage S3<br/>Data Lake)]
+    HUB --> SQL[(MySQL + MongoDB<br/>Bases de datos)]
+  end
+
+  subgraph VM sandbox - Dev y Staging
+    DEV[Django Dev<br/>Rama dev] -.->|Git Push| GIT
+  end
+
+  CF --> HUB
+```
+
+### 3. Pipeline de Detección de Anomalías (PyTorch + Lakehouse)
+
+```mermaid
+flowchart LR
+  WEB[Sitio Web Ecobici<br/>Viajes historicos] --> BR[Bronze<br/>Datos crudos]
+  BR --> SI[Silver<br/>Limpieza y tipado]
+  SI --> GO[Gold<br/>DuckDB listo ML]
+  GO --> PT[PyTorch Autoencoder<br/>Entrenamiento]
+  PT ==>|MSE + P99| DET[Detector Anomalias<br/>Inferencia]
+  GO -.->|Evalua| DET
+  DET --> DASH[Dashboard ECharts<br/>Visualizacion]
+
+  GBFS[Feed GBFS<br/>Tiempo real] --> MY[(MySQL<br/>Estaciones)]
+  MY --> DASH
+```
+
+### 4. Streaming Vertical con Kafka y PySpark (`flowchart TD`)
+
+```mermaid
+flowchart TD
+  CLI[Usuario Web<br/>App Movil] -->|HTTPS| GW[Traefik Gateway<br/>Rate Limit]
+  GW --> API[FastAPI<br/>Productor Eventos]
+  API ==>|JSON| KAF[Apache Kafka<br/>Topico ordenes]
+
+  subgraph Procesamiento Streaming
+    KAF --> SPK[PySpark<br/>Structured Streaming]
+    SPK --> S3[(S3 / MinIO<br/>Parquet)]
+  end
+
+  API -.->|Cache TTL| RED[(Redis<br/>Sesiones)]
+  API --> PG[(PostgreSQL<br/>Transaccional)]
+  S3 --> DUCK[DuckDB<br/>Consultas OLAP]
+```
+
+### 5. Ejemplo de `docker-compose.yml` para importar en **📄 Compose**
+
+```yaml
+services:
+  traefik:
+    image: traefik:v3.0
+    ports:
+      - "80:80"
+      - "443:443"
+  api:
+    build: ./api
+    image: fastapi-app:latest
+    depends_on:
+      - postgres
+      - redis
+  postgres:
+    image: postgres:16
+  redis:
+    image: redis:7-alpine
+```

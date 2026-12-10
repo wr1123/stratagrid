@@ -11,7 +11,7 @@ STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = BASE_DIR.parent / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-app = FastAPI(title="Arch Diagram Studio", version="0.1.0")
+app = FastAPI(title="Arch Diagram Studio", version="1.2.0")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -27,7 +27,7 @@ def index():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "version": "0.1.0"}
+    return {"status": "ok", "version": "1.2.0"}
 
 
 @app.get("/api/diagrams")
@@ -76,5 +76,19 @@ def import_docker_compose(payload: dict = Body(...)):
         raise HTTPException(status_code=400, detail="Pega el contenido de un docker-compose.yml")
     try:
         return parse_compose_to_diagram(yaml_text, title=title)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+from app.mermaid_parser import parse_mermaid_to_diagram
+
+@app.post("/api/import/mermaid")
+def import_mermaid(payload: dict = Body(...)):
+    code = (payload.get("mermaid") or "").strip()
+    title = (payload.get("title") or "Arquitectura Mermaid").strip()
+    if not code:
+        raise HTTPException(status_code=400, detail="Pega un diagrama Mermaid válido (ej. flowchart LR)")
+    try:
+        return parse_mermaid_to_diagram(code, title=title)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))

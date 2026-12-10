@@ -1390,3 +1390,26 @@ button, select, input, label { touch-action: manipulation; }
 @media (max-width: 768px) {
   .minimap-box { width: 124px; height: 84px; left: 10px; bottom: 58px; }
 }
+
+
+/* === Fix modales Compose/Mermaid (v1.2.1) === */
+.modal-backdrop.hidden,
+.modal.hidden {
+  display: none !important;
+}
+.modal-hint {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--ui-muted, #94a3b8);
+  line-height: 1.45;
+}
+.modal-body .code-output {
+  width: 100%;
+  min-height: 240px;
+  resize: vertical;
+}
+.file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
