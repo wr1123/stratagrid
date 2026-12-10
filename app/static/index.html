@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Arch Diagram Studio</title>
-  <link rel="stylesheet" href="/static/css/studio.css?v=19" />
+  <link rel="stylesheet" href="/static/css/studio.css?v=26" />
 </head>
 <body>
   <header class="topbar">
@@ -13,7 +13,7 @@
       <button type="button" id="btnToggleLeft" class="mobile-only-btn" title="Componentes">☰ Nodos</button>
       <span class="brand-dot"></span>
       <strong>Arch Studio</strong>
-      <span class="badge-step">v1.3</span>
+      <span class="badge-step">v1.4</span>
     </div>
 
     <div class="doc-meta">
@@ -25,6 +25,17 @@
       <button type="button" id="btnRedo" class="btn-ghost" title="Rehacer (Ctrl+Y)" disabled>↷</button>
       <button type="button" id="btnImportCompose" class="btn-ghost" title="Generar diagrama desde docker-compose.yml">📄 Compose</button>
       <button type="button" id="btnImportMermaid" class="btn-ghost" title="Importar código Mermaid (flowchart / graph)">🧜 Mermaid</button>
+      <button type="button" id="btnImportK8sSql" class="btn-ghost" title="Importar Kubernetes YAML o SQL DDL">☸ K8s / SQL</button>
+      <button type="button" id="btnLayoutLR" class="btn-ghost" title="Auto-Layout Horizontal (LR)">⇄ LR</button>
+      <button type="button" id="btnLayoutTD" class="btn-ghost" title="Auto-Layout Vertical (TD)">⇅ TD</button>
+      <select id="themeSelectV14" class="btn-ghost" title="Tema visual del diagrama" style="padding:4px 8px;">
+        <option value="dark">🌙 Oscuro</option>
+        <option value="light">☀️ Claro</option>
+        <option value="blueprint">📐 Blueprint</option>
+        <option value="paper">📄 Paper</option>
+        <option value="nord">❄️ Nord</option>
+      </select>
+      <button type="button" id="btnCmdPalette" class="btn-ghost" title="Paleta de comandos (Cmd/Ctrl + K)">⌘K</button>
       <button type="button" id="btnTemplates" class="btn-ghost" title="Cargar plantilla o diagrama guardado">
         📂 Abrir
       </button>
@@ -201,7 +212,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-<script type="module" src="/static/js/canvas.js?v=19"></script>
+<script type="module" src="/static/js/canvas.js?v=26"></script>
     <!-- Modal Importar Docker Compose -->
   <div id="composeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">
@@ -305,5 +316,38 @@
       </div>
     </div>
   </div>
+
+  <!-- Paleta de Comandos (Cmd/Ctrl + K) -->
+  <div id="cmdPaletteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card cmd-card">
+      <div class="cmd-head">
+        <input id="cmdPaletteInput" type="text" placeholder="Escribe un comando o nombre de nodo (ej. Auto-Layout, Blueprint, Postgres)..." autocomplete="off" />
+      </div>
+      <div id="cmdPaletteList" class="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- Modal Importar Kubernetes YAML / SQL DDL -->
+  <div id="k8sSqlModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong>Importar Kubernetes YAML o SQL DDL</strong>
+        <button type="button" id="btnCloseK8sSql" class="panel-close" style="display:inline-flex;" title="Cerrar (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-toolbar" style="margin-bottom:10px;gap:8px;">
+          <button type="button" class="btn-ghost import-tab-btn active" data-tab="k8s">☸ Kubernetes YAML</button>
+          <button type="button" class="btn-ghost import-tab-btn" data-tab="sql">🗄️ SQL DDL</button>
+        </div>
+        <textarea id="k8sSqlTextarea" class="code-output" spellcheck="false" placeholder="Pega manifiestos Kubernetes YAML o sentencias SQL CREATE TABLE..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="btnClearK8sSql" class="btn-ghost">🧹 Limpiar</button>
+        <button type="button" id="btnSampleK8sSql" class="btn-ghost">✨ Cargar ejemplo</button>
+        <button type="button" id="btnRunK8sSql" class="btn-primary">⚡ Generar diagrama</button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

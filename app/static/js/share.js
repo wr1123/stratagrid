@@ -30,6 +30,7 @@ export function buildPortablePayload(state) {
       icon: n.icon || "code",
       title: n.title || "",
       subtitle: n.subtitle || "",
+      badge: n.badge || "",
       x: Math.round(n.x || 0),
       y: Math.round(n.y || 0),
       width: Math.round(n.width || 130),

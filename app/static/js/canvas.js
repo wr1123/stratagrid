@@ -11,7 +11,8 @@ import {
   ensureArrowMarker,
 } from "./connectors.js";
 import { generateCleanSvg, generateHtmlSnippet, exportSvgToPng, generateMermaid, generateDrawioXml, exportSvgToPdf } from "./exporter.js";
-import { decodeStateFromHash, buildShareBundle } from "./share.js?v=18";
+import { decodeStateFromHash, buildShareBundle } from "./share.js?v=20";
+import { initV14 } from "./v14.js?v=22";
 
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const IS_EMBED = URL_PARAMS.get("embed") === "1" || URL_PARAMS.get("embed") === "true";
@@ -34,13 +35,45 @@ const minimapBox = document.getElementById("minimapBox");
 const minimapSvg = document.getElementById("minimapSvg");
 const btnModeLasso = document.getElementById("btnModeLasso");
 let lassoMode = false;
+
+// Overlay HTML nítido para el recuadro del lazo y banner de modo activo
+const lassoBoxEl = document.createElement("div");
+lassoBoxEl.id = "lassoOverlayBox";
+lassoBoxEl.className = "lasso-overlay-box hidden";
+lassoBoxEl.innerHTML = '<span class="lasso-overlay-count"></span>';
+stage?.appendChild(lassoBoxEl);
+
+const lassoBannerEl = document.createElement("div");
+lassoBannerEl.id = "lassoBanner";
+lassoBannerEl.className = "lasso-banner hidden";
+lassoBannerEl.innerHTML = '<span class="lasso-dot"></span> Modo Lazo activo · Arrastra para seleccionar nodos <kbd>Esc</kbd> salir';
+stage?.appendChild(lassoBannerEl);
+
+function setLassoMode(enabled) {
+  lassoMode = Boolean(enabled);
+  if (btnModeLasso) {
+    btnModeLasso.classList.toggle("active", lassoMode);
+    btnModeLasso.innerHTML = lassoMode
+      ? '<span class="lasso-dot"></span> Lazo activo'
+      : '⬚ Lazo';
+  }
+  stage?.classList.toggle("lasso-active", lassoMode);
+  lassoBannerEl?.classList.toggle("hidden", !lassoMode);
+}
+
 if (btnModeLasso) {
   btnModeLasso.addEventListener("click", () => {
-    lassoMode = !lassoMode;
-    btnModeLasso.classList.toggle("active", lassoMode);
+    setLassoMode(!lassoMode);
     showToast(lassoMode ? "⬚ Modo Lazo activo: arrastra para seleccionar varios" : "✋ Modo Pan activo");
   });
 }
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && lassoMode) {
+    setLassoMode(false);
+    showToast("✋ Modo Lazo desactivado");
+  }
+});
 const zoomLabel = document.getElementById("zoomLabel");
 const paletteContainer = document.getElementById("paletteContainer");
 const inspectorContainer = document.getElementById("inspectorContainer");
@@ -478,7 +511,7 @@ function renderDiagram() {
     if (node.kind === "group") {
       bodyHtml = `
         <rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" rx="14"
-              fill="var(--diag-group-bg)" stroke="${node.accent}" stroke-width="1.5" stroke-dasharray="6 4" />
+              fill="var(--diag-group-bg)" pointer-events="all" stroke="${node.accent}" stroke-width="${node.locked ? "2" : "1.5"}" ${node.locked ? "" : 'stroke-dasharray="6 4"'} />
         <text x="14" y="22" fill="${node.accent}" font-size="11" font-weight="700" letter-spacing="0.06em">${escapeHtml(node.title.toUpperCase())}</text>
         <text x="14" y="38" fill="var(--diag-muted)" font-size="10">${escapeHtml(node.subtitle)}</text>
       `;
@@ -576,8 +609,52 @@ function attachNodeInteractions(el, node) {
   let dragOrigins = [];
   let moved = false;
 
+  function getGroupBundle(groupNode) {
+    const inside = state.nodes.filter((n) => {
+      if (n.id === groupNode.id) return false;
+      const cx = n.x + n.width / 2;
+      const cy = n.y + n.height / 2;
+      return (
+        cx >= groupNode.x &&
+        cx <= groupNode.x + groupNode.width &&
+        cy >= groupNode.y &&
+        cy <= groupNode.y + groupNode.height
+      );
+    });
+    return [groupNode, ...inside];
+  }
+
+  function findLockedParentGroup(targetNode) {
+    const cx = targetNode.x + targetNode.width / 2;
+    const cy = targetNode.y + targetNode.height / 2;
+    const parents = state.nodes.filter(
+      (g) =>
+        g.kind === "group" &&
+        g.locked &&
+        g.id !== targetNode.id &&
+        cx >= g.x &&
+        cx <= g.x + g.width &&
+        cy >= g.y &&
+        cy <= g.y + g.height
+    );
+    if (!parents.length) return null;
+    // Si hay grupos anidados bloqueados, mover desde el contenedor más externo
+    parents.sort((a, b) => (b.width * b.height) - (a.width * a.height));
+    return parents[0];
+  }
+
+  function syncSelectionVisuals() {
+    svg.querySelectorAll(".diag-node").forEach((domEl) => {
+      const id = domEl.dataset.id;
+      domEl.classList.toggle("selected", state.selectedIds.includes(id));
+    });
+    svg.querySelectorAll(".diag-edge").forEach((domEl) => domEl.classList.remove("selected"));
+    renderInspector();
+  }
+
   el.addEventListener("pointerdown", (e) => {
     if (e.target.classList.contains("node-port") || e.target.classList.contains("resize-handle") || e.button !== 0) return;
+    if (lassoMode && node.kind === "group") return;
     e.stopPropagation();
 
     if (e.shiftKey) {
@@ -588,30 +665,61 @@ function attachNodeInteractions(el, node) {
       }
       state.selectedType = state.selectedIds.length ? "node" : null;
       state.selectedId = state.selectedIds[0] || null;
-      renderDiagram();
-      renderInspector();
+      syncSelectionVisuals();
       return;
     }
 
-    if (!state.selectedIds.includes(node.id)) {
-      selectItem("node", node.id);
-      renderDiagram();
-    }
+    const lockedParent = findLockedParentGroup(node);
+    const activeGroup =
+      (node.kind === "group" && node.locked) ? node
+      : lockedParent ? lockedParent
+      : (node.kind === "group") ? node
+      : null;
 
-    if (IS_EMBED) return;
-    if (node.locked) {
-      showToast("🔒 Elemento bloqueado (desbloquéalo en Propiedades)");
-      return;
-    }
+    let targets = [];
 
-    const targets = state.selectedIds.length > 1
-      ? state.nodes.filter((n) => state.selectedIds.includes(n.id) && !n.locked)
-      : [node];
+    if (activeGroup) {
+      // Al primer clic en un grupo (o en cualquier nodo de un grupo bloqueado), selecciona y mueve todo el bloque
+      const bundle = getGroupBundle(activeGroup);
+      state.selectedIds = bundle.map((n) => n.id);
+      state.selectedType = "node";
+      state.selectedId = activeGroup.id;
+      syncSelectionVisuals();
+      if (IS_EMBED) return;
+      targets = bundle;
+    } else {
+      if (!state.selectedIds.includes(node.id)) {
+        state.selectedIds = [node.id];
+        state.selectedType = "node";
+        state.selectedId = node.id;
+        syncSelectionVisuals();
+      }
+      if (IS_EMBED) return;
+      if (node.locked) {
+        showToast("🔒 Nodo bloqueado (desbloquéalo en Propiedades)");
+        return;
+      }
+      if (state.selectedIds.length > 1) {
+        const targetMap = new Map();
+        for (const n of state.nodes) {
+          if (state.selectedIds.includes(n.id) && !n.locked) {
+            targetMap.set(n.id, n);
+            if (n.kind === "group") {
+              getGroupBundle(n).forEach((m) => targetMap.set(m.id, m));
+            }
+          }
+        }
+        targets = [...targetMap.values()];
+      } else {
+        targets = [node];
+      }
+    }
 
     dragStartPt = screenToCanvas(e.clientX, e.clientY);
     dragOrigins = targets.map((n) => ({ node: n, ox: n.x, oy: n.y }));
     dragging = true;
     moved = false;
+    stage?.classList.add("dragging-node");
     try { el.setPointerCapture(e.pointerId); } catch (_) {}
   });
 
@@ -646,6 +754,7 @@ function attachNodeInteractions(el, node) {
   el.addEventListener("pointerup", (e) => {
     if (!dragging) return;
     dragging = false;
+    stage?.classList.remove("dragging-node");
     clearSmartGuides();
     try { el.releasePointerCapture(e.pointerId); } catch (_) {}
     if (moved) {
@@ -1571,23 +1680,65 @@ let isPanning = false;
 let panStart = { x: 0, y: 0 };
 
 svg.addEventListener("pointerdown", (e) => {
-  const isBg = e.target.id === "gridBackdrop" || e.target === svg;
+  const hitNodeEl = e.target.closest?.(".diag-node");
+  const hitNodeObj = hitNodeEl ? state.nodes.find((n) => n.id === hitNodeEl.dataset.id) : null;
+  const isBg = e.target.id === "gridBackdrop" || e.target === svg || (lassoMode && hitNodeObj?.kind === "group");
   if (isBg && e.button === 0 && (e.shiftKey || lassoMode)) {
+    if (lassoMode && hitNodeObj?.kind === "group") {
+      e.stopPropagation();
+    }
+    e.preventDefault();
+    const stageRect = stage.getBoundingClientRect();
+    const startScreen = { x: e.clientX - stageRect.left, y: e.clientY - stageRect.top };
     const start = screenToCanvas(e.clientX, e.clientY);
+    const countEl = lassoBoxEl.querySelector(".lasso-overlay-count");
+    lassoBoxEl.classList.remove("hidden");
+    lassoBoxEl.style.left = `${startScreen.x}px`;
+    lassoBoxEl.style.top = `${startScreen.y}px`;
+    lassoBoxEl.style.width = "0px";
+    lassoBoxEl.style.height = "0px";
+    if (countEl) countEl.textContent = "";
+
     const onMove = (ev) => {
+      const sx = ev.clientX - stageRect.left;
+      const sy = ev.clientY - stageRect.top;
+      const left = Math.min(startScreen.x, sx);
+      const top = Math.min(startScreen.y, sy);
+      const sw = Math.abs(sx - startScreen.x);
+      const sh = Math.abs(sy - startScreen.y);
+
+      lassoBoxEl.style.left = `${left}px`;
+      lassoBoxEl.style.top = `${top}px`;
+      lassoBoxEl.style.width = `${sw}px`;
+      lassoBoxEl.style.height = `${sh}px`;
+
       const cur = screenToCanvas(ev.clientX, ev.clientY);
       const x = Math.min(start.x, cur.x);
       const y = Math.min(start.y, cur.y);
-      const w = Math.abs(cur.x - start.x);
-      const h = Math.abs(cur.y - start.y);
-      if (layerMarquee) {
-        layerMarquee.innerHTML = `<rect class="marquee-rect" x="${x}" y="${y}" width="${w}" height="${h}" rx="4" />`;
+      const x2 = Math.max(start.x, cur.x);
+      const y2 = Math.max(start.y, cur.y);
+
+      let hitCount = 0;
+      svg.querySelectorAll(".diag-node").forEach((el) => {
+        const n = state.nodes.find((item) => item.id === el.dataset.id);
+        if (!n) return;
+        const hit = n.x < x2 && (n.x + n.width) > x && n.y < y2 && (n.y + n.height) > y;
+        el.classList.toggle("lasso-preview", hit);
+        if (hit) hitCount++;
+      });
+
+      if (countEl) {
+        countEl.textContent = hitCount > 0 ? `${hitCount} ${hitCount === 1 ? "nodo" : "nodos"}` : "";
+        countEl.classList.toggle("visible", hitCount > 0);
       }
     };
+
     const onUp = (ev) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      lassoBoxEl.classList.add("hidden");
       if (layerMarquee) layerMarquee.innerHTML = "";
+      svg.querySelectorAll(".diag-node.lasso-preview").forEach((el) => el.classList.remove("lasso-preview"));
       const cur = screenToCanvas(ev.clientX, ev.clientY);
       const x1 = Math.min(start.x, cur.x);
       const y1 = Math.min(start.y, cur.y);
@@ -2018,3 +2169,19 @@ if (IS_EMBED) {
     badge?.classList.remove("hidden");
   }
 })();
+
+// --- Inicializar paquete de productividad v1.4.0 ---
+initV14({
+  state,
+  svg,
+  stage,
+  nextId,
+  snap,
+  commitChange,
+  renderDiagram,
+  loadDocumentObject,
+  showToast,
+  fitDiagramToViewport,
+  setDiagramTheme,
+  NODE_CATALOG,
+});

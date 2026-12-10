@@ -31,7 +31,7 @@ jobs:
           pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Run backend & parser tests (pytest)
-        run: pytest -v
+        run: python -m pytest -v
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4

@@ -8,10 +8,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.compose_parser import parse_compose_to_diagram
+from app.k8s_parser import parse_k8s_to_diagram
 from app.mermaid_parser import parse_mermaid_to_diagram
+from app.sql_parser import parse_sql_to_diagram
 from app.schemas import DiagramDocument
 
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.4.0"
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR.parent / "data")))
@@ -104,5 +106,28 @@ def import_mermaid(payload: dict = Body(...)):
         raise HTTPException(status_code=400, detail="Pega un diagrama Mermaid válido (ej. flowchart LR)")
     try:
         return parse_mermaid_to_diagram(code, title=title)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/api/import/k8s")
+def import_k8s(payload: dict = Body(...)):
+    yaml_text = (payload.get("yaml") or "").strip()
+    title = (payload.get("title") or "Arquitectura Kubernetes").strip()
+    if not yaml_text:
+        raise HTTPException(status_code=400, detail="Pega uno o más manifiestos Kubernetes YAML")
+    try:
+        return parse_k8s_to_diagram(yaml_text, title=title)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/import/sql")
+def import_sql(payload: dict = Body(...)):
+    sql_text = (payload.get("sql") or "").strip()
+    title = (payload.get("title") or "Esquema SQL").strip()
+    if not sql_text:
+        raise HTTPException(status_code=400, detail="Pega sentencias SQL CREATE TABLE")
+    try:
+        return parse_sql_to_diagram(sql_text, title=title)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc))
