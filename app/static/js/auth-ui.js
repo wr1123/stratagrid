@@ -118,14 +118,74 @@
 
   // ---------- panel de administración ----------
   function openAdminPanel() {
+        if (!document.getElementById("sgxAdmUiStyle")) {
+      const st = document.createElement("style");
+      st.id = "sgxAdmUiStyle";
+      st.textContent = `
+        .sgx-panel{background:#121723!important;border:1px solid #263147!important;border-radius:16px!important;box-shadow:0 24px 64px rgba(0,0,0,.65)!important}
+        .sgx-adm-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+        .sgx-adm-title{display:flex;align-items:center;gap:10px}
+        .sgx-adm-title h2{margin:0;font-size:20px;color:#f8fafc;letter-spacing:-.2px}
+        .sgx-adm-pill{font-size:11.5px;color:#94a3b8;background:#1c2436;border:1px solid #2c3852;padding:3px 10px;border-radius:999px}
+        .sgx-adm-close{background:transparent;border:none;color:#94a3b8;font-size:18px;cursor:pointer;padding:4px 8px;border-radius:8px}
+        .sgx-adm-close:hover{background:#1e2638;color:#fff}
+        .sgx-tabs{display:inline-flex!important;gap:4px!important;background:#0c1018!important;border:1px solid #232d42!important;padding:4px!important;border-radius:11px!important;margin-bottom:18px!important}
+        .sgx-tabs button{border:none!important;background:transparent!important;color:#94a3b8!important;padding:7px 14px!important;border-radius:8px!important;font-weight:600!important;font-size:13px!important;cursor:pointer!important}
+        .sgx-tabs button.on{background:linear-gradient(135deg,#3b82f6,#6366f1)!important;color:#fff!important;box-shadow:0 4px 14px rgba(79,70,229,.35)}
+        .sgx-sec-title{font-size:15px;font-weight:700;color:#f1f5f9;margin:0 0 10px 0}
+        .sgx-tbl-wrap{border:1px solid #232d42;border-radius:12px;overflow-x:auto;background:#161c2b;margin-bottom:20px}
+        .sgx-tbl{width:100%;border-collapse:collapse;margin:0!important}
+        .sgx-tbl th{background:#1c2436;color:#cbd5e1;font-size:12px;font-weight:600;text-align:left;padding:10px 12px;border-bottom:1px solid #263147;white-space:nowrap}
+        .sgx-tbl td{padding:12px;border-bottom:1px solid #20293d;vertical-align:middle}
+        .sgx-tbl tr:last-child td{border-bottom:none}
+        .sgx-u-cell{display:flex;align-items:center;gap:11px;min-width:0}
+        .sgx-av{width:36px;height:36px;border-radius:50%;background:#232d42;border:1px solid #33415c;color:#f1f5f9;font-weight:700;font-size:12.5px;display:flex;align-items:center;justify-content:center;flex-shrink:0;letter-spacing:.5px}
+        .sgx-u-name{font-weight:700;font-size:14px;color:#f8fafc;line-height:1.25}
+        .sgx-u-sub{font-size:12px;color:#94a3b8;line-height:1.3}
+        .sgx-u-mail{font-size:12px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;gap:5px;max-width:240px}
+        .sgx-u-mail span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        .sgx-badge-ok,.sgx-badge-pend{display:inline-flex;align-items:center;gap:5px;margin-top:5px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
+        .sgx-badge-ok{background:rgba(16,185,129,.18);color:#34d399;border:1px solid rgba(52,211,153,.3)}
+        .sgx-badge-pend{background:rgba(245,158,11,.16);color:#fbbf24;border:1px solid rgba(251,191,36,.3)}
+        .sgx-tbl select.role{background:#111622;color:#f1f5f9;border:1px solid #2e3a54;border-radius:9px;padding:6px 10px;font-size:13px;cursor:pointer}
+        .sgx-tbl input.act{width:17px;height:17px;accent-color:#14b8a6;cursor:pointer}
+        .sgx-acts{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+        .sgx-ico-btn{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;background:#1c2436;border:1px solid #2c3852;color:#cbd5e1;border-radius:8px;cursor:pointer;font-size:14px;padding:0}
+        .sgx-ico-btn:hover{border-color:#60a5fa;background:#242f47}
+        .sgx-ico-btn.del{background:rgba(153,27,27,.22);border-color:rgba(248,113,113,.32);color:#fca5a5}
+        .sgx-ico-btn.del:hover{background:#7f1d1d;border-color:#f87171}
+        .sgx-new-card{border-top:1px solid #232d42;padding-top:16px}
+        .sgx-new-sub{font-size:12px;color:#94a3b8;margin:-6px 0 12px 0}
+        .sgx-req{color:#f87171;font-weight:700}
+        .sgx-form-grid{display:grid;gap:11px}
+        .sgx-fld{display:grid;gap:5px;font-size:12.5px;font-weight:600;color:#e2e8f0}
+        .sgx-inp-box{position:relative;display:flex;align-items:center}
+        .sgx-inp-ico{position:absolute;left:11px;font-size:14px;pointer-events:none}
+        .sgx-inp{width:100%;background:#161c2b;border:1px solid #2a354d;color:#f8fafc;border-radius:10px;padding:10px 12px 10px 34px;font-size:13.5px;box-sizing:border-box;outline:none}
+        .sgx-inp:focus{border-color:#38bdf8;box-shadow:0 0 0 2px rgba(56,189,248,.16)}
+        .sgx-inp.no-ico{padding-left:12px}
+        .sgx-eye-btn{position:absolute;right:8px;background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:14px;padding:2px 4px}
+        .sgx-two-col{display:grid;grid-template-columns:1fr 130px;gap:10px}
+        .sgx-submit-btn{width:100%;margin-top:4px;padding:11px 16px;border:none;border-radius:10px;background:linear-gradient(90deg,#3b82f6 0%,#10b981 100%);color:#fff;font-weight:700;font-size:14px;cursor:pointer;box-shadow:0 6px 20px rgba(16,185,129,.25)}
+        .sgx-submit-btn:hover{filter:brightness(1.07)}
+        .sgx-submit-btn:disabled{opacity:.6;cursor:default}
+      `;
+      document.head.appendChild(st);
+    }
     const ov = document.createElement("div");
     ov.className = "sgx-ov";
     ov.innerHTML = `<div class="sgx-panel">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <h2>Administración</h2><button type="button" id="sgxClose">✕</button></div>
+      <div class="sgx-adm-head">
+        <div class="sgx-adm-title">
+          <h2>Administración</h2>
+          <span class="sgx-adm-pill">Panel de control</span>
+        </div>
+        <button type="button" id="sgxClose" class="sgx-adm-close" aria-label="Cerrar">✕</button>
+      </div>
       <div class="sgx-tabs">
-        <button type="button" data-t="users" class="on">Usuarios</button>
-        <button type="button" data-t="roles">Roles</button></div>
+        <button type="button" data-t="users" class="on">👥 Usuarios</button>
+        <button type="button" data-t="roles">🔑 Roles</button>
+      </div>
       <div id="sgxBody"></div><div id="sgxMsg" class="sgx-msg"></div></div>`;
     document.body.appendChild(ov);
     ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
@@ -151,17 +211,86 @@
       const [{ users }, { roles }] = await Promise.all([api("/api/auth/admin/users"), api("/api/auth/admin/roles")]);
       const opts = (sel) => roles.map((r) => `<option ${r.name === sel ? "selected" : ""}>${esc(r.name)}</option>`).join("");
       const userById = new Map(users.map((u) => [String(u.id), u]));
-      body.innerHTML = `<div style="overflow-x:auto;max-width:100%"><table><tr><th>Usuario / Correo</th><th>Rol</th><th>Activo</th><th></th></tr>
-        ${users.map((u) => `<tr data-id="${u.id}"><td>${esc(u.username)}<br><small>${esc(u.display_name)}</small>${u.email ? `<div style="font-size:12px;color:#9aa3b5;margin-top:2px">✉️ ${esc(u.email)} ${u.email_verified ? '<span style="color:#6bdc8b">(verificado)</span>' : '<span style="color:#f5b942">(pendiente)</span> <button type="button" class="re-em" style="margin-left:6px;padding:1px 7px;font-size:11px;border-radius:5px">Reenviar</button>'}</div>` : `<div style="font-size:12px;color:#6c7486;margin-top:2px">Sin correo</div>`}</td>
-          <td><select class="role">${opts(u.role)}</select></td>
-          <td><input type="checkbox" class="act" ${u.is_active ? "checked" : ""}></td>
-          <td style="white-space:nowrap"><button type="button" class="em">Correo</button> <button type="button" class="pw">Cambiar clave</button> <button type="button" class="del" style="background:#5c1d24;color:#ffd6da;border:1px solid #992b38;border-radius:6px;padding:4px 8px;cursor:pointer">Eliminar</button></td></tr>`).join("")}</table></div>
-        <b>Nuevo usuario</b>
-        <div class="sgx-row">
-          <input id="nu" placeholder="usuario"><input id="nn" placeholder="nombre (opcional)">
-          <input id="ne" type="email" placeholder="correo (opcional)">
-          <input id="np" type="password" placeholder="contraseña (mín. 8)">
-          <select id="nr">${opts("viewer")}</select><button type="button" id="nc">Crear</button></div>`;
+      const initials = (x) => {
+        const base = (x.display_name || x.username || "SG").trim();
+        const parts = base.split(/\s+/).filter(Boolean);
+        if (parts.length >= 2) return (Array.from(parts[0])[0] + Array.from(parts[1])[0]).toUpperCase();
+        return Array.from(base).slice(0, 2).join("").toUpperCase();
+      };
+      const hueOf = (x) => Array.from(x.username || "").reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+      body.innerHTML = `
+        <h3 class="sgx-sec-title">Usuarios registrados</h3>
+        <div class="sgx-tbl-wrap">
+          <table class="sgx-tbl">
+            <tr><th>Usuario</th><th>Rol</th><th style="text-align:center">Activo</th><th style="text-align:right">Acciones</th></tr>
+            ${users.map((x) => {
+              const hue = hueOf(x);
+              const showName = x.display_name && x.display_name !== x.username;
+              const mailRow = x.email
+                ? `<div class="sgx-u-mail" title="${esc(x.email)}">✉️ <span>${esc(x.email)}</span></div>
+                   <div>${x.email_verified
+                     ? '<span class="sgx-badge-ok">✓ Verificado</span>'
+                     : '<span class="sgx-badge-pend">⏳ Pendiente <button type="button" class="re-em" style="margin-left:4px;padding:1px 6px;font-size:10.5px;border-radius:4px;background:#292012;color:#fcd34d;border:1px solid #92400e;cursor:pointer">Reenviar</button></span>'}</div>`
+                : `<div class="sgx-u-mail" style="color:#64748b">✉️ Sin correo</div>`;
+              return `<tr data-id="${x.id}">
+                <td>
+                  <div class="sgx-u-cell">
+                    <div class="sgx-av" style="background:hsl(${hue} 45% 26%);border-color:hsl(${hue} 45% 40%)">${esc(initials(x))}</div>
+                    <div style="min-width:0">
+                      <div class="sgx-u-name">${esc(x.username)}</div>
+                      ${showName ? `<div class="sgx-u-sub">${esc(x.display_name)}</div>` : ""}
+                      ${mailRow}
+                    </div>
+                  </div>
+                </td>
+                <td><select class="role">${opts(x.role)}</select></td>
+                <td style="text-align:center"><input type="checkbox" class="act" ${x.is_active ? "checked" : ""}></td>
+                <td>
+                  <div class="sgx-acts">
+                    <button type="button" class="sgx-ico-btn em" title="Gestionar correo" aria-label="Gestionar correo">✉️</button>
+                    <button type="button" class="sgx-ico-btn pw" title="Cambiar contraseña" aria-label="Cambiar contraseña">🔑</button>
+                    <button type="button" class="sgx-ico-btn del" title="Eliminar usuario" aria-label="Eliminar usuario">🗑️</button>
+                  </div>
+                </td>
+              </tr>`;
+            }).join("")}
+          </table>
+        </div>
+        <div class="sgx-new-card">
+          <h3 class="sgx-sec-title">Nuevo usuario</h3>
+          <div class="sgx-new-sub">Todos los campos son obligatorios <span class="sgx-req">*</span></div>
+          <form id="sgxNewUserForm" class="sgx-form-grid" autocomplete="off">
+            <label class="sgx-fld">
+              <span>Usuario <span class="sgx-req">*</span></span>
+              <div class="sgx-inp-box"><span class="sgx-inp-ico">👤</span>
+                <input id="nu" class="sgx-inp" placeholder="ej. carlos.mendoza" minlength="3" maxlength="64" required></div>
+            </label>
+            <label class="sgx-fld">
+              <span>Nombre completo <span class="sgx-req">*</span></span>
+              <div class="sgx-inp-box"><span class="sgx-inp-ico">🪪</span>
+                <input id="nn" class="sgx-inp" placeholder="ej. Carlos Mendoza" minlength="2" maxlength="80" required></div>
+            </label>
+            <label class="sgx-fld">
+              <span>Correo electrónico <span class="sgx-req">*</span></span>
+              <div class="sgx-inp-box"><span class="sgx-inp-ico">✉️</span>
+                <input id="ne" type="email" class="sgx-inp" placeholder="ej. carlos@stratagrid.app" maxlength="160" required></div>
+            </label>
+            <div class="sgx-two-col">
+              <label class="sgx-fld">
+                <span>Contraseña <span class="sgx-req">*</span></span>
+                <div class="sgx-inp-box">
+                  <input id="np" type="password" class="sgx-inp no-ico" style="padding-right:34px" placeholder="mín. 8 caracteres" minlength="8" maxlength="128" autocomplete="new-password" required>
+                  <button type="button" id="npEye" class="sgx-eye-btn" aria-label="Mostrar contraseña">👁</button>
+                </div>
+              </label>
+              <label class="sgx-fld">
+                <span>Rol <span class="sgx-req">*</span></span>
+                <select id="nr" class="sgx-inp no-ico" required>${opts("viewer")}</select>
+              </label>
+            </div>
+            <button type="submit" id="nc" class="sgx-submit-btn">+ Crear usuario</button>
+          </form>
+        </div>`;
 
       body.querySelectorAll("tr[data-id]").forEach((tr) => {
         const id = tr.dataset.id;
@@ -218,7 +347,7 @@
         const delBtn = tr.querySelector(".del");
     if (delBtn) {
       delBtn.onclick = async () => {
-        const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
+        const uname = ((userById.get(String(id)) || {}).username || tr.querySelector(".sgx-u-name")?.textContent || "").trim();
         const ok = await openConfirmModal({
               title: "Eliminar cuenta",
               message: `¿Eliminar permanentemente la cuenta "${uname}" y sus diagramas?`,
@@ -234,7 +363,7 @@
       };
     }
         tr.querySelector(".pw").onclick = () => {
-          const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
+          const uname = ((userById.get(String(id)) || {}).username || tr.querySelector(".sgx-u-name")?.textContent || "").trim();
           openPasswordModal({
             title: "Cambiar clave" + (uname ? " · " + uname : ""),
             subtitle: "Al guardar se cerrarán las sesiones activas de este usuario.",
@@ -246,14 +375,35 @@
           });
         };
       });
-      body.querySelector("#nc").onclick = async () => {
+      const npEye = body.querySelector("#npEye");
+      if (npEye) {
+        npEye.onclick = () => {
+          const inp = body.querySelector("#np");
+          const show = inp.type === "password";
+          inp.type = show ? "text" : "password";
+          npEye.textContent = show ? "🙈" : "👁";
+          npEye.setAttribute("aria-label", show ? "Ocultar contraseña" : "Mostrar contraseña");
+        };
+      }
+      body.querySelector("#sgxNewUserForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = body.querySelector("#nc");
+        const data = {
+          username: body.querySelector("#nu").value.trim(),
+          display_name: body.querySelector("#nn").value.trim(),
+          email: body.querySelector("#ne").value.trim(),
+          password: body.querySelector("#np").value,
+          role_name: body.querySelector("#nr").value,
+        };
+        if (!data.username || !data.display_name || !data.email || !data.password || !data.role_name) {
+          say("Completa todos los campos obligatorios", false);
+          return;
+        }
+        btn.disabled = true;
         try {
-          await api("/api/auth/admin/users", { method: "POST", body: JSON.stringify({
-            username: body.querySelector("#nu").value, display_name: body.querySelector("#nn").value,
-            email: body.querySelector("#ne").value,
-            password: body.querySelector("#np").value, role_name: body.querySelector("#nr").value }) });
-          await render(); say("Usuario creado", true);
-        } catch (e) { say(e.message, false); }
+          await api("/api/auth/admin/users", { method: "POST", body: JSON.stringify(data) });
+          await render(); say("Usuario creado correctamente", true);
+        } catch (e2) { btn.disabled = false; say(e2.message, false); }
       };
     }
 

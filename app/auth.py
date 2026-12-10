@@ -656,13 +656,19 @@ def admin_create_user(body: UserCreateBody, _a: User = Depends(_require_admin),
     role = db.scalar(select(Role).where(Role.name == body.role_name.strip().lower()))
     if not role:
         raise HTTPException(400, "El rol indicado no existe")
+    display_name = (body.display_name or "").strip()
+    if len(display_name) < 2 or len(display_name) > 80:
+        raise HTTPException(400, "El nombre completo es obligatorio (2-80 caracteres)")
     new_email = (body.email or "").strip().lower()
-    if new_email:
-        if not EMAIL_RE.fullmatch(new_email) or len(new_email) > 160:
-            raise HTTPException(400, "Correo electrónico inválido")
-        if db.scalar(select(User).where(func.lower(User.email) == new_email)):
-            raise HTTPException(400, "Ese correo ya está registrado por otro usuario")
-    user = User(username=username, display_name=(body.display_name or username).strip(),
+    if not new_email:
+        raise HTTPException(400, "El correo electrónico es obligatorio")
+    if not EMAIL_RE.fullmatch(new_email) or len(new_email) > 160:
+        raise HTTPException(400, "Correo electrónico inválido")
+    if db.scalar(select(User).where(func.lower(User.email) == new_email)):
+        raise HTTPException(400, "Ese correo ya está registrado por otro usuario")
+    if not body.password or len(body.password) < 8 or len(body.password) > 128:
+        raise HTTPException(400, "La contraseña debe tener entre 8 y 128 caracteres")
+    user = User(username=username, display_name=display_name,
                 email=new_email, email_verified=True,
                 password_hash=hash_password(body.password), role_id=role.id, is_active=True)
     db.add(user)
