@@ -117,6 +117,21 @@ function showAuth(allowSignup, mode) {
     document.getElementById("tReg").onclick = () => showAuth(true, "register");
   }
 
+  function startResendCooldown(btn, seconds = 60, baseLabel = "Reenviar correo de verificación") {
+    let rem = Math.max(1, Number(seconds) || 60);
+    if (btn._cd) clearInterval(btn._cd);
+    btn.disabled = true;
+    btn.style.opacity = "0.65";
+    btn.textContent = `${baseLabel} (${rem}s)`;
+    btn._cd = setInterval(() => {
+      rem -= 1;
+      if (rem <= 0) {
+        clearInterval(btn._cd); btn._cd = null;
+        btn.disabled = false; btn.style.opacity = "1"; btn.textContent = baseLabel;
+      } else { btn.textContent = `${baseLabel} (${rem}s)`; }
+    }, 1000);
+  }
+
   const fLogin = document.getElementById("fLogin");
   if (fLogin) {
     const resendBtn = document.getElementById("resendBtn");
@@ -125,7 +140,10 @@ function showAuth(allowSignup, mode) {
       const err = document.getElementById("err");
       if (!ident) { err.textContent = "Escribe tu usuario o correo arriba primero"; return; }
       const r = await post("/api/auth/resend-verification", { identifier: ident });
-      err.textContent = r.data.message || r.detail || "Listo";
+      if (r.ok) {
+        err.textContent = (r.data && r.data.message) || "Listo";
+        startResendCooldown(resendBtn, (r.data && r.data.retry_after) || 60);
+      } else { err.textContent = r.detail || "No se pudo reenviar"; }
     };
     fLogin.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -158,7 +176,19 @@ function showAuth(allowSignup, mode) {
           password: e.target.p.value,
         });
         if (r.ok) {
+          const sentEmail = e.target.e.value.trim();
           regOk.textContent = r.data.message || "Revisa tu correo para verificar tu cuenta.";
+          const reBtn = document.createElement("button");
+          reBtn.type = "button"; reBtn.className = "link"; reBtn.style.cssText = "display:block;margin-top:8px";
+          regOk.appendChild(reBtn);
+          startResendCooldown(reBtn, 60);
+          reBtn.onclick = async () => {
+            if (reBtn.disabled) return;
+            reBtn.disabled = true;
+            const rr = await post("/api/auth/resend-verification", { identifier: sentEmail });
+            if (rr.ok) startResendCooldown(reBtn, (rr.data && rr.data.retry_after) || 60);
+            else { reBtn.disabled = false; err.textContent = rr.detail || "No se pudo reenviar"; }
+          };
           regOk.style.display = "block";
           e.target.reset();
         } else {

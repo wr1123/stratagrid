@@ -152,7 +152,7 @@
       const opts = (sel) => roles.map((r) => `<option ${r.name === sel ? "selected" : ""}>${esc(r.name)}</option>`).join("");
       const userById = new Map(users.map((u) => [String(u.id), u]));
       body.innerHTML = `<div style="overflow-x:auto;max-width:100%"><table><tr><th>Usuario / Correo</th><th>Rol</th><th>Activo</th><th></th></tr>
-        ${users.map((u) => `<tr data-id="${u.id}"><td>${esc(u.username)}<br><small>${esc(u.display_name)}</small>${u.email ? `<div style="font-size:12px;color:#9aa3b5;margin-top:2px">✉️ ${esc(u.email)} ${u.email_verified ? '<span style="color:#6bdc8b">(verificado)</span>' : '<span style="color:#f5b942">(pendiente)</span>'}</div>` : `<div style="font-size:12px;color:#6c7486;margin-top:2px">Sin correo</div>`}</td>
+        ${users.map((u) => `<tr data-id="${u.id}"><td>${esc(u.username)}<br><small>${esc(u.display_name)}</small>${u.email ? `<div style="font-size:12px;color:#9aa3b5;margin-top:2px">✉️ ${esc(u.email)} ${u.email_verified ? '<span style="color:#6bdc8b">(verificado)</span>' : '<span style="color:#f5b942">(pendiente)</span> <button type="button" class="re-em" style="margin-left:6px;padding:1px 7px;font-size:11px;border-radius:5px">Reenviar</button>'}</div>` : `<div style="font-size:12px;color:#6c7486;margin-top:2px">Sin correo</div>`}</td>
           <td><select class="role">${opts(u.role)}</select></td>
           <td><input type="checkbox" class="act" ${u.is_active ? "checked" : ""}></td>
           <td style="white-space:nowrap"><button type="button" class="em">Correo</button> <button type="button" class="pw">Cambiar clave</button> <button type="button" class="del" style="background:#5c1d24;color:#ffd6da;border:1px solid #992b38;border-radius:6px;padding:4px 8px;cursor:pointer">Eliminar</button></td></tr>`).join("")}</table></div>
@@ -174,6 +174,27 @@
         tr.querySelector(".role").onchange = (e) => patch({ role_name: e.target.value }, "Rol actualizado");
         tr.querySelector(".act").onchange = (e) => patch({ is_active: e.target.checked }, "Estado actualizado");
         const uObj = userById.get(String(id)) || {};
+        const reEmBtn = tr.querySelector(".re-em");
+        if (reEmBtn) {
+          reEmBtn.onclick = async () => {
+            if (reEmBtn.disabled) return;
+            reEmBtn.disabled = true;
+            try {
+              const res = await api("/api/auth/resend-verification", {
+                method: "POST",
+                body: JSON.stringify({ identifier: uObj.email || uObj.username }),
+              });
+              say(res.message || "Enlace reenviado", true);
+              let rem = Number(res.retry_after || 60);
+              reEmBtn.textContent = `Reenviar (${rem}s)`;
+              const iv = setInterval(() => {
+                rem -= 1;
+                if (rem <= 0) { clearInterval(iv); reEmBtn.disabled = false; reEmBtn.textContent = "Reenviar"; }
+                else reEmBtn.textContent = `Reenviar (${rem}s)`;
+              }, 1000);
+            } catch (e) { reEmBtn.disabled = false; say(e.message, false); }
+          };
+        }
         const emBtn = tr.querySelector(".em");
         if (emBtn) {
           emBtn.onclick = () => {

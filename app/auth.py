@@ -306,26 +306,15 @@ def _send_email_change_notice(to_email: str, username: str) -> None:
     if not SMTP_HOST:
         _mail_log.warning("[DEV EMAIL NOTICE] to=%s user=%s", to_email, username)
         return
-
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = SMTP_FROM
-    msg["To"] = to_email
-    msg.set_content(text_body)
-
-    if SMTP_PORT == 465:
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
-            if SMTP_USER:
-                srv.login(SMTP_USER, SMTP_PASSWORD)
-            srv.send_message(msg)
-    else:
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
-            srv.ehlo()
-            srv.starttls()
-            srv.ehlo()
-            if SMTP_USER:
-                srv.login(SMTP_USER, SMTP_PASSWORD)
-            srv.send_message(msg)
+    html_body = _build_email_html(
+        title="Correo actualizado en tu cuenta",
+        greeting=f"Hola <strong style='color:#f8fafc;'>{_h(username)}</strong>,",
+        intro=f"Un administrador ha asociado esta dirección de correo (<strong style='color:#38bdf8;'>{_h(to_email)}</strong>) a tu cuenta de <strong>StrataGrid</strong>.",
+        cta_text="Ir a StrataGrid",
+        cta_url=PUBLIC_BASE_URL,
+        footer_note="Si no reconoces esta modificación, comunícate con el administrador de tu espacio.",
+    )
+    _deliver_email(to_email, subject, text_body, html_body)
 
 
 class RegisterBody(BaseModel):
@@ -372,24 +361,52 @@ PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://100.123.36.58:8195").stri
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 
 
-def _send_verification_email(to_email: str, username: str, verify_url: str) -> None:
-    subject = "Verifica tu cuenta en StrataGrid"
-    text_body = (
-        f"Hola {username},\n\n"
-        f"Para activar tu cuenta en StrataGrid, abre este enlace (válido por 24 horas):\n"
-        f"{verify_url}\n\n"
-        f"Si no solicitaste esta cuenta, puedes ignorar este mensaje.\n"
-    )
-    if not SMTP_HOST:
-        _mail_log.warning("[DEV VERIFY EMAIL] to=%s user=%s url=%s", to_email, username, verify_url)
-        return
+from html import escape as _h
 
+_RESEND_COOLDOWN_SECONDS = 60
+
+
+def _build_email_html(title: str, greeting: str, intro: str, cta_text: str = "", cta_url: str = "", footer_note: str = "") -> str:
+    cta_block = ""
+    if cta_text and cta_url:
+        u = _h(cta_url, quote=True)
+        cta_block = f"""
+        <tr><td style="padding:24px 0 18px 0;text-align:center;">
+          <a href="{u}" target="_blank" style="display:inline-block;background:linear-gradient(135deg,#38bdf8,#6366f1);color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;padding:13px 28px;border-radius:10px;">{_h(cta_text)}</a>
+        </td></tr>
+        <tr><td style="padding:0 0 18px 0;font-size:12px;line-height:1.5;color:#94a3b8;word-break:break-all;">
+          Si el botón no funciona, copia y pega este enlace en tu navegador:<br>
+          <a href="{u}" style="color:#38bdf8;text-decoration:underline;">{u}</a>
+        </td></tr>"""
+    return f"""<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background-color:#0b0f19;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#e2e8f0;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#0b0f19;padding:32px 14px;"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background-color:#131826;border:1px solid #242c40;border-radius:16px;overflow:hidden;">
+  <tr><td style="padding:24px 28px;background:#0f172a;border-bottom:1px solid #242c40;">
+    <table role="presentation" cellspacing="0" cellpadding="0"><tr>
+      <td style="width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#38bdf8,#818cf8 55%,#10b981);text-align:center;vertical-align:middle;font-weight:800;font-size:18px;color:#0f172a;">SG</td>
+      <td style="padding-left:12px;"><div style="font-size:18px;font-weight:700;color:#f8fafc;">StrataGrid</div>
+      <div style="font-size:11.5px;color:#38bdf8;">Arquitectura &amp; Diagramas Cloud</div></td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:28px;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+    <tr><td style="font-size:20px;font-weight:700;color:#f8fafc;padding-bottom:12px;">{title}</td></tr>
+    <tr><td style="font-size:14.5px;line-height:1.6;color:#cbd5e1;padding-bottom:10px;">{greeting}</td></tr>
+    <tr><td style="font-size:14.5px;line-height:1.6;color:#cbd5e1;">{intro}</td></tr>
+    {cta_block}
+    <tr><td style="padding-top:16px;border-top:1px solid #242c40;font-size:12.5px;line-height:1.5;color:#64748b;">{footer_note}</td></tr>
+  </table></td></tr>
+</table></td></tr></table></body></html>"""
+
+
+def _deliver_email(to_email: str, subject: str, text_body: str, html_body: str) -> None:
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = SMTP_FROM
+    msg["From"] = f"StrataGrid <{SMTP_FROM}>" if "<" not in SMTP_FROM else SMTP_FROM
     msg["To"] = to_email
     msg.set_content(text_body)
-
+    msg.add_alternative(html_body, subtype="html")
     if SMTP_PORT == 465:
         with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as srv:
             if SMTP_USER:
@@ -403,6 +420,28 @@ def _send_verification_email(to_email: str, username: str, verify_url: str) -> N
             if SMTP_USER:
                 srv.login(SMTP_USER, SMTP_PASSWORD)
             srv.send_message(msg)
+
+
+def _send_verification_email(to_email: str, username: str, verify_url: str) -> None:
+    subject = "Verifica tu cuenta en StrataGrid"
+    text_body = (
+        f"Hola {username},\n\n"
+        f"Para activar tu cuenta en StrataGrid, abre este enlace (válido por 24 horas):\n"
+        f"{verify_url}\n\n"
+        f"Si no solicitaste esta cuenta, puedes ignorar este mensaje.\n"
+    )
+    if not SMTP_HOST:
+        _mail_log.warning("[DEV VERIFY EMAIL] to=%s user=%s url=%s", to_email, username, verify_url)
+        return
+    html_body = _build_email_html(
+        title="Verifica tu correo electrónico",
+        greeting=f"Hola <strong style='color:#f8fafc;'>{_h(username)}</strong>,",
+        intro="Gracias por registrarte en <strong>StrataGrid</strong>. Haz clic en el siguiente botón para confirmar tu dirección de correo y activar tu cuenta (enlace válido por <strong>24 horas</strong>):",
+        cta_text="Verificar mi cuenta",
+        cta_url=verify_url,
+        footer_note="Si no solicitaste esta cuenta, puedes ignorar este mensaje de forma segura.",
+    )
+    _deliver_email(to_email, subject, text_body, html_body)
 
 
 class RegisterBody(BaseModel):
@@ -731,19 +770,30 @@ def resend_verification(body: ResendVerificationBody, request: Request, db: Sess
     ident = body.identifier.strip().lower()
     if not ident:
         raise HTTPException(400, "Indica tu usuario o correo electrónico")
+    retry_after = _RESEND_COOLDOWN_SECONDS
     user = db.scalar(
         select(User).where((func.lower(User.username) == ident) | (func.lower(User.email) == ident))
     )
     if user and not user.email_verified and user.email:
-        raw_token = secrets.token_urlsafe(32)
-        user.verify_token_hash = _token_hash(raw_token)
-        user.verify_expires_at = _now() + timedelta(hours=24)
-        db.commit()
-        verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
-        try:
-            _send_verification_email(user.email, user.username, verify_url)
-        except Exception:
-            _mail_log.exception("Error reenviando correo a %s", user.email)
-            raise HTTPException(502, "No se pudo reenviar el correo de verificación")
+        remaining = 0
+        if user.verify_token_hash and user.verify_expires_at:
+            last_sent = user.verify_expires_at.replace(tzinfo=None) - timedelta(hours=24)
+            elapsed = (_now().replace(tzinfo=None) - last_sent).total_seconds()
+            if elapsed < _RESEND_COOLDOWN_SECONDS:
+                remaining = min(_RESEND_COOLDOWN_SECONDS, int(_RESEND_COOLDOWN_SECONDS - elapsed) + 1)
+        if remaining > 0:
+            retry_after = remaining
+        else:
+            raw_token = secrets.token_urlsafe(32)
+            user.verify_token_hash = _token_hash(raw_token)
+            user.verify_expires_at = _now() + timedelta(hours=24)
+            db.commit()
+            verify_url = f"{PUBLIC_BASE_URL}/api/auth/verify-email?token={raw_token}"
+            try:
+                _send_verification_email(user.email, user.username, verify_url)
+            except Exception:
+                _mail_log.exception("Error reenviando correo a %s", user.email)
+                raise HTTPException(502, "No se pudo reenviar el correo de verificación")
 
-    return {"ok": True, "message": "Si la cuenta existe y está pendiente, se envió un nuevo enlace."}
+    return {"ok": True, "retry_after": retry_after,
+            "message": "Si la cuenta existe y está pendiente, se envió un nuevo enlace."}
