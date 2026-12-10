@@ -16,7 +16,7 @@ from app.sessions import router as sessions_router
 from app.files import router as files_router
 from app.schemas import DiagramDocument
 
-APP_VERSION = "1.13.1"
+APP_VERSION = "1.13.2"
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR.parent / "data")))

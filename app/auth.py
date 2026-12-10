@@ -358,6 +358,7 @@ SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER = os.getenv("SMTP_USER", "").strip()
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", "no-reply@stratagrid.app").strip()
+FEEDBACK_TO_EMAIL = os.getenv("FEEDBACK_TO_EMAIL", "").strip()
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://100.123.36.58:8195").strip().rstrip("/")
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 
@@ -401,11 +402,13 @@ def _build_email_html(title: str, greeting: str, intro: str, cta_text: str = "",
 </table></td></tr></table></body></html>"""
 
 
-def _deliver_email(to_email: str, subject: str, text_body: str, html_body: str) -> None:
+def _deliver_email(to_email: str, subject: str, text_body: str, html_body: str, reply_to: str = "") -> None:
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = f"StrataGrid <{SMTP_FROM}>" if "<" not in SMTP_FROM else SMTP_FROM
     msg["To"] = to_email
+    if reply_to:
+        msg["Reply-To"] = reply_to
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
     if SMTP_PORT == 465:
@@ -984,3 +987,112 @@ def get_avatar_file(filename: str, _u: Optional[User] = Depends(require_auth)):
         target, media_type=_AVATAR_MEDIA[target.suffix.lstrip(".")],
         headers={"Cache-Control": "private, max-age=31536000, immutable",
                  "X-Content-Type-Options": "nosniff"})
+
+
+# --- Buzón de mejoras y reporte de problemas ---
+_ALLOWED_FEEDBACK_TYPES = {
+    "feature": "Nueva funcionalidad",
+    "bug": "Reporte de problema / Error",
+    "ui": "Diseño e interfaz",
+    "nodes": "Nodos / Plantillas / Importadores",
+    "perf": "Rendimiento",
+    "other": "Otro",
+}
+
+
+class FeedbackBody(BaseModel):
+    categories: list[str]
+    message: str
+
+
+@router.post("/feedback")
+def send_feedback(body: FeedbackBody, request: Request,
+                  user: Optional[User] = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    if user is None:
+        raise HTTPException(401, "Autenticación requerida")
+
+    ip = request.client.host if request.client else "?"
+    tkey = f"fb|{user.id}|{ip}"
+    _throttle(tkey)
+
+    cats = []
+    for raw_c in (body.categories or []):
+        key = str(raw_c or "").strip().lower()
+        if key in _ALLOWED_FEEDBACK_TYPES and _ALLOWED_FEEDBACK_TYPES[key] not in cats:
+            cats.append(_ALLOWED_FEEDBACK_TYPES[key])
+    if not cats:
+        raise HTTPException(400, "Selecciona al menos un tipo de mejora o problema")
+
+    msg_text = (body.message or "").strip()
+    if len(msg_text) < 10:
+        raise HTTPException(400, "Describe tu mejora o problema con al menos 10 caracteres")
+    if len(msg_text) > 4000:
+        raise HTTPException(400, "El mensaje no puede superar los 4000 caracteres")
+
+    recipients: list[str] = []
+    for raw_r in FEEDBACK_TO_EMAIL.split(","):
+        em = raw_r.strip()
+        if em and "@" in em and em not in recipients:
+            recipients.append(em)
+    if not recipients and SMTP_USER and "@" in SMTP_USER:
+        recipients.append(SMTP_USER)
+    if not recipients:
+        for adm in db.scalars(select(User).where(User.is_active.is_(True))).all():
+            if _is_admin(adm) and adm.email and "@" in adm.email and adm.email not in recipients:
+                recipients.append(adm.email)
+    if not recipients:
+        if not SMTP_HOST:
+            recipients.append("dev-feedback@stratagrid.local")
+        else:
+            raise HTTPException(503, "No hay un correo destinatario configurado en el servidor")
+
+    _throttle(tkey, add=True)
+
+    user_email = (getattr(user, "email", "") or "").strip()
+    user_label = f"{user.display_name} (@{user.username})" if user.display_name and user.display_name != user.username else f"@{user.username}"
+    cats_joined = ", ".join(cats)
+    is_bug = "Reporte de problema / Error" in cats
+    tag = "SOPORTE / ERROR" if is_bug else "MEJORA"
+    subject = f"[StrataGrid · {tag}] {cats_joined} — {user.username}"
+
+    text_body = (
+        f"Nuevo mensaje enviado desde StrataGrid\n\n"
+        f"Usuario: {user_label} (rol: {user.role.name})\n"
+        f"Correo del usuario: {user_email or 'No registrado'}\n"
+        f"Categorías: {cats_joined}\n\n"
+        f"Detalle:\n{msg_text}\n"
+    )
+
+    badges_html = " ".join(
+        f"<span style='display:inline-block;margin:2px 4px 2px 0;padding:3px 10px;border-radius:999px;"
+        f"background:#172554;border:1px solid #38bdf8;color:#7dd3fc;font-size:12px;font-weight:600;'>{_h(c)}</span>"
+        for c in cats
+    )
+    escaped_detail = _h(msg_text).replace("\n", "<br>")
+    html_body = _build_email_html(
+        title="Nueva solicitud de mejora / soporte",
+        greeting=f"Remitente: <strong style='color:#f8fafc;'>{_h(user_label)}</strong> · Rol: <strong style='color:#38bdf8;'>{_h(user.role.name)}</strong>",
+        intro=(
+            f"<div style='margin-bottom:10px;'>Correo de contacto: <strong style='color:#e2e8f0;'>{_h(user_email or 'No registrado')}</strong></div>"
+            f"<div style='margin-bottom:14px;'>{badges_html}</div>"
+            f"<div style='padding:14px 16px;background:#0b0f19;border:1px solid #2a344d;border-radius:12px;"
+            f"color:#f1f5f9;font-size:14px;line-height:1.6;'>{escaped_detail}</div>"
+        ),
+        cta_text="",
+        cta_url="",
+        footer_note="Enviado desde el buzón de mejoras y soporte de StrataGrid.",
+    )
+
+    if not SMTP_HOST:
+        _mail_log.warning("[DEV FEEDBACK EMAIL] to=%s from=%s cats=%s msg=%s", recipients, user.username, cats_joined, msg_text)
+        return {"ok": True, "message": "✓ Mensaje registrado (modo desarrollo sin SMTP)."}
+
+    try:
+        for dest in recipients:
+            _deliver_email(dest, subject, text_body, html_body, reply_to=user_email)
+    except Exception:
+        _mail_log.exception("Error enviando correo de feedback de %s", user.username)
+        raise HTTPException(502, "No se pudo enviar el correo en este momento. Intenta más tarde.")
+
+    return {"ok": True, "message": "✓ ¡Gracias! Tu mensaje fue enviado correctamente."}

@@ -64,6 +64,139 @@
     return d;
   }
 
+  function openFeedbackModal(userObj) {
+    if (!document.getElementById("sgxFbStyle")) {
+      const st = document.createElement("style");
+      st.id = "sgxFbStyle";
+      st.textContent = `
+        .sgx-fb-ov{position:fixed;inset:0;z-index:2147483200;display:flex;align-items:center;justify-content:center;background:rgba(4,7,15,.76);backdrop-filter:blur(8px);padding:16px;box-sizing:border-box}
+        .sgx-fb-card{background:linear-gradient(180deg,#151c2c 0%,#101623 100%);color:#f1f5f9;border:1px solid rgba(56,189,248,.26);border-radius:16px;padding:22px;width:min(490px,95vw);max-height:90vh;overflow:auto;box-shadow:0 28px 72px rgba(0,0,0,.72);font:14px system-ui,sans-serif;box-sizing:border-box}
+        .sgx-fb-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+        .sgx-fb-head h3{margin:0;font-size:18px;color:#f8fafc}
+        .sgx-fb-sub{margin:6px 0 14px;font-size:13px;color:#94a3b8;line-height:1.45}
+        .sgx-fb-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}
+        @media(max-width:460px){.sgx-fb-chips{grid-template-columns:1fr}}
+        .sgx-fb-chip{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:10px;background:#0b101b;border:1px solid #263248;color:#cbd5e1;font-size:12.5px;font-weight:600;cursor:pointer;user-select:none;transition:.15s}
+        .sgx-fb-chip:hover{border-color:#38bdf8}
+        .sgx-fb-chip input{accent-color:#10b981;width:15px;height:15px;margin:0;cursor:pointer}
+        .sgx-fb-chip.on{background:rgba(14,165,233,.14);border-color:#38bdf8;color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.22) inset}
+        .sgx-fb-lbl{display:grid;gap:6px;font-size:13px;font-weight:600;color:#e2e8f0}
+        .sgx-fb-ta{width:100%;min-height:125px;resize:vertical;background:#090e1a;border:1px solid #263248;border-radius:11px;color:#f8fafc;padding:11px 12px;font:13.5px/1.5 system-ui,sans-serif;box-sizing:border-box;outline:none}
+        .sgx-fb-ta:focus{border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.16)}
+        .sgx-fb-meta{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:#64748b;margin-top:4px}
+        .sgx-fb-msg{min-height:1.3em;font-size:13px;margin:10px 0 4px}
+        .sgx-fb-msg.err{color:#fca5a5}
+        .sgx-fb-msg.ok{color:#6ee7b7;background:rgba(16,185,129,.12);border:1px solid rgba(110,231,183,.3);padding:9px 12px;border-radius:9px}
+        .sgx-fb-acts{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+        .sgx-fb-btn{background:#161e2e;color:#e2e8f0;border:1px solid #2b374f;border-radius:9px;padding:9px 14px;font:600 13.5px system-ui,sans-serif;cursor:pointer}
+        .sgx-fb-btn:hover{border-color:#38bdf8}
+        .sgx-fb-btn.pri{background:linear-gradient(90deg,#2563eb 0%,#0ea5e9 55%,#10b981 100%);border:none;color:#fff;box-shadow:0 6px 20px rgba(14,165,233,.25)}
+        .sgx-fb-btn:disabled{opacity:.6;cursor:default}
+      `;
+      document.head.appendChild(st);
+    }
+    document.querySelectorAll(".sgx-fb-ov").forEach((n) => n.remove());
+
+    const options = [
+      { id: "feature", label: "✨ Nueva funcionalidad" },
+      { id: "bug", label: "🐞 Reportar problema / error" },
+      { id: "ui", label: "🎨 Diseño e interfaz" },
+      { id: "nodes", label: "🧩 Nodos / Plantillas" },
+      { id: "perf", label: "⚡ Rendimiento" },
+      { id: "other", label: "💬 Otro comentario" },
+    ];
+
+    const ov = document.createElement("div");
+    ov.className = "sgx-fb-ov";
+    ov.innerHTML = `
+      <div class="sgx-fb-card" role="dialog" aria-modal="true" aria-labelledby="sgxFbTitle">
+        <div class="sgx-fb-head">
+          <h3 id="sgxFbTitle">💡 Mejoras y Soporte</h3>
+          <button type="button" class="sgx-fb-btn" id="sgxFbClose" style="padding:4px 9px" aria-label="Cerrar">✕</button>
+        </div>
+        <p class="sgx-fb-sub">Cuéntanos qué podemos mejorar o si estás teniendo algún problema con la aplicación. Selecciona una o varias opciones:</p>
+        <form id="sgxFbForm">
+          <div class="sgx-fb-chips">
+            ${options.map((o) => `
+              <label class="sgx-fb-chip">
+                <input type="checkbox" name="cat" value="${o.id}">
+                <span>${o.label}</span>
+              </label>`).join("")}
+          </div>
+          <label class="sgx-fb-lbl">
+            <span>Detalle de tu mejora o problema</span>
+            <textarea id="sgxFbText" class="sgx-fb-ta" maxlength="4000" placeholder="Describe con detalle qué te gustaría ver en StrataGrid o los pasos para reproducir el problema..." required></textarea>
+          </label>
+          <div class="sgx-fb-meta">
+            <span>${userObj && userObj.email ? `Contacto: ${esc(userObj.email)}` : "Sugerencia vinculada a tu cuenta"}</span>
+            <span id="sgxFbCount">0 / 4000</span>
+          </div>
+          <div class="sgx-fb-msg" id="sgxFbMsg"></div>
+          <div class="sgx-fb-acts">
+            <button type="button" class="sgx-fb-btn" id="sgxFbCancel">Cancelar</button>
+            <button type="submit" class="sgx-fb-btn pri" id="sgxFbSend">Enviar mensaje</button>
+          </div>
+        </form>
+      </div>`;
+
+    const close = () => { document.removeEventListener("keydown", onKey, true); ov.remove(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); close(); } };
+    document.addEventListener("keydown", onKey, true);
+    ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+    ov.querySelector("#sgxFbClose").onclick = close;
+    ov.querySelector("#sgxFbCancel").onclick = close;
+
+    ov.querySelectorAll(".sgx-fb-chip input").forEach((chk) => {
+      chk.onchange = () => chk.closest(".sgx-fb-chip").classList.toggle("on", chk.checked);
+    });
+
+    const ta = ov.querySelector("#sgxFbText");
+    const cnt = ov.querySelector("#sgxFbCount");
+    const msg = ov.querySelector("#sgxFbMsg");
+    const sendBtn = ov.querySelector("#sgxFbSend");
+
+    ta.oninput = () => { cnt.textContent = `${ta.value.length} / 4000`; };
+
+    ov.querySelector("#sgxFbForm").onsubmit = async (e) => {
+      e.preventDefault();
+      msg.className = "sgx-fb-msg";
+      msg.textContent = "";
+      const categories = Array.from(ov.querySelectorAll(".sgx-fb-chip input:checked")).map((c) => c.value);
+      const message = ta.value.trim();
+      if (!categories.length) {
+        msg.className = "sgx-fb-msg err";
+        msg.textContent = "Selecciona al menos una categoría arriba.";
+        return;
+      }
+      if (message.length < 10) {
+        msg.className = "sgx-fb-msg err";
+        msg.textContent = "Por favor escribe un poco más de detalle (mínimo 10 caracteres).";
+        ta.focus();
+        return;
+      }
+      sendBtn.disabled = true;
+      sendBtn.textContent = "Enviando...";
+      try {
+        const res = await api("/api/auth/feedback", {
+          method: "POST",
+          body: JSON.stringify({ categories, message }),
+        });
+        msg.className = "sgx-fb-msg ok";
+        msg.textContent = res.message || "✓ ¡Mensaje enviado! Gracias por ayudarnos a mejorar.";
+        sendBtn.textContent = "Enviado ✓";
+        setTimeout(close, 1500);
+      } catch (err) {
+        msg.className = "sgx-fb-msg err";
+        msg.textContent = err.message || "No se pudo enviar el mensaje";
+        sendBtn.disabled = false;
+        sendBtn.textContent = "Enviar mensaje";
+      }
+    };
+
+    document.body.appendChild(ov);
+    ta.focus();
+  }
+
   // ---------- usuario en el topbar ----------
   function userInitials(x) {
     const base = ((x && (x.display_name || x.username)) || "SG").trim();
@@ -271,6 +404,11 @@
         b.onclick = openAdminPanel;
         box.appendChild(b);
       }
+      const fbBtn = document.createElement("button");
+      fbBtn.type = "button"; fbBtn.className = "btn-ghost"; fbBtn.textContent = "💡 Mejoras";
+      fbBtn.title = "Enviar sugerencias de mejora o reportar un problema";
+      fbBtn.onclick = () => openFeedbackModal(s.user);
+      box.appendChild(fbBtn);
       const pwBtn = document.createElement("button");
       pwBtn.type = "button"; pwBtn.className = "btn-ghost"; pwBtn.textContent = "🔑 Clave";
       pwBtn.title = "Cambiar mi contraseña";
