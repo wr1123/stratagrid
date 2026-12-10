@@ -173,7 +173,13 @@
         tr.querySelector(".act").onchange = (e) => patch({ is_active: e.target.checked }, "Estado actualizado");
         tr.querySelector(".del").onclick = async () => {
           const uname = (tr.querySelector("td")?.childNodes[0]?.textContent || "").trim();
-          if (!window.confirm(`¿Eliminar permanentemente la cuenta "${uname}" y sus diagramas?`)) return;
+          const ok = await openConfirmModal({
+            title: "Eliminar cuenta",
+            message: `¿Eliminar permanentemente la cuenta "${uname}" y sus diagramas?`,
+            confirmText: "Eliminar",
+            danger: true,
+          });
+          if (!ok) return;
           try {
             await api("/api/auth/admin/users/" + id, { method: "DELETE" });
             await render();
@@ -401,6 +407,46 @@
     document.body.appendChild(ov);
     const inp = ov.querySelector('input[name="pw"]');
     if (inp) inp.focus();
+  }
+
+  
+  function openConfirmModal({ title = "Confirmar acción", message = "", confirmText = "Confirmar", cancelText = "Cancelar", danger = false }) {
+    return new Promise((resolve) => {
+      const ov = document.createElement("div");
+      ov.className = "sgx-pw-ov";
+      ov.innerHTML = `
+        <div class="sgx-pw-card" role="dialog" aria-modal="true">
+          <div class="sgx-pw-head">
+            <h3>${danger ? "⚠️ " : ""}${esc(title)}</h3>
+            <button type="button" class="sgx-pw-btn" id="sgxCfClose" style="padding:4px 9px">✕</button>
+          </div>
+          <p class="sgx-pw-sub" style="margin:0;font-size:13.5px;color:#d5dae6">${esc(message)}</p>
+          <div class="sgx-pw-actions">
+            <button type="button" class="sgx-pw-btn" id="sgxCfCancel">${esc(cancelText)}</button>
+            <button type="button" class="sgx-pw-btn primary" id="sgxCfOk" style="${danger ? "background:#b91c1c;border-color:#b91c1c" : ""}">${esc(confirmText)}</button>
+          </div>
+        </div>`;
+
+      let done = false;
+      const finish = (val) => {
+        if (done) return;
+        done = true;
+        document.removeEventListener("keydown", onKey);
+        ov.remove();
+        resolve(val);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") finish(false);
+      };
+      document.addEventListener("keydown", onKey);
+      ov.addEventListener("click", (e) => { if (e.target === ov) finish(false); });
+      ov.querySelector("#sgxCfClose").onclick = () => finish(false);
+      ov.querySelector("#sgxCfCancel").onclick = () => finish(false);
+      ov.querySelector("#sgxCfOk").onclick = () => finish(true);
+
+      document.body.appendChild(ov);
+      ov.querySelector("#sgxCfOk").focus();
+    });
   }
 
   document.addEventListener("DOMContentLoaded", initUserChip);
