@@ -80,8 +80,8 @@
   }
 
   function getCurrentSvgMarkup() {
-    if (typeof buildExportSvg === "function") return buildExportSvg();
-    const svg = document.querySelector(".canvas-stage svg, svg#diagramSvg, svg");
+    if (typeof window.buildExportSvg === "function") return window.buildExportSvg();
+    const svg = (document.querySelector("svg#diagramSvg") || document.querySelector(".canvas-stage svg"));
     if (!svg) return null;
     const clone = svg.cloneNode(true);
     if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");

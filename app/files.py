@@ -89,28 +89,45 @@ def _make_svg_responsive(svg_text: str) -> str:
         return mm.group(1) if mm else None
 
     w, h = _num("width"), _num("height")
-    has_vb = re.search(r"\bviewBox\s*=", tag, flags=re.IGNORECASE) is not None
+    vb_m = re.search(
+        r'\bviewBox\s*=\s*["\']\s*[-0-9.]+\s+[-0-9.]+\s+([0-9]+(?:\.[0-9]+)?)\s+([0-9]+(?:\.[0-9]+)?)\s*["\']',
+        tag,
+        flags=re.IGNORECASE,
+    )
+    vb_w, vb_h = (vb_m.group(1), vb_m.group(2)) if vb_m else (w, h)
 
     new_tag = re.sub(r'\s+\b(?:width|height)\s*=\s*["\'][^"\']*["\']', "", tag, flags=re.IGNORECASE)
 
     extra = []
-    if not has_vb and w and h:
+    if not vb_m and w and h:
         extra.append(f'viewBox="0 0 {w} {h}"')
     if re.search(r"\bpreserveAspectRatio\s*=", new_tag, flags=re.IGNORECASE) is None:
         extra.append('preserveAspectRatio="xMidYMid meet"')
-    extra.append('width="100%"')
+    if vb_w and vb_h:
+        extra.append(f'width="{vb_w}" height="{vb_h}"')
+    else:
+        extra.append('width="100%"')
 
-    style_m = re.search(r'\bstyle\s*=\s*["\']([^"\']*)["\']', new_tag, flags=re.IGNORECASE)
+    style_m = re.search(
+        r'\bstyle\s*=\s*(?:"([^"]*)"|\'([^\']*)\')',
+        new_tag,
+        flags=re.IGNORECASE,
+    )
     resp_css = "max-width:100%;height:auto;display:block;"
     if style_m:
-        existing = style_m.group(1).strip().rstrip(";")
-        merged = f"{existing};{resp_css}" if existing else resp_css
-        new_tag = new_tag[:style_m.start()] + f'style="{merged}"' + new_tag[style_m.end():]
+        existing = (style_m.group(1) if style_m.group(1) is not None else style_m.group(2)).strip().rstrip(";")
+        if "max-width:100%" in existing and "height:auto" in existing:
+            merged = existing
+        else:
+            merged = f"{existing};{resp_css}" if existing else resp_css
+        safe_merged = merged.replace('"', "'")
+        new_tag = new_tag[:style_m.start()] + f'style="{safe_merged}"' + new_tag[style_m.end():]
     else:
         extra.append(f'style="{resp_css}"')
 
-    insert_at = len(new_tag) - (2 if new_tag.endswith("/>") else 1)
-    new_tag = new_tag[:insert_at] + " " + " ".join(extra) + new_tag[insert_at:]
+    if extra:
+        insert_at = len(new_tag) - (2 if new_tag.endswith("/>") else 1)
+        new_tag = new_tag[:insert_at] + " " + " ".join(extra) + new_tag[insert_at:]
     return svg_text[:m.start()] + new_tag + svg_text[m.end():]
 
 

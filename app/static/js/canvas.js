@@ -2191,4 +2191,7 @@ window.state = state;
 if (typeof loadDocumentObject === "function") window.loadDocumentObject = loadDocumentObject;
 if (typeof fitDiagramToViewport === "function") window.fitDiagramToViewport = fitDiagramToViewport;
 if (typeof showToast === "function") window.showToast = showToast;
-if (typeof buildExportSvg === "function") window.buildExportSvg = buildExportSvg;
+window.buildExportSvg = (opts = {}) => generateCleanSvg(state, {
+  theme: opts.theme || state.theme,
+  transparentBg: Boolean(opts.transparentBg),
+});
