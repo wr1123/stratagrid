@@ -368,7 +368,12 @@ def get_raw_file(
         raise HTTPException(404, "Archivo no encontrado")
     ext = target.suffix.lower()
     media = "image/svg+xml" if ext == ".svg" else "application/json"
-    headers = {"Content-Disposition": f'attachment; filename="{target.name}"'} if download else {}
+    headers = {
+        "Cache-Control": "private, no-store, no-cache, must-revalidate",
+        "Pragma": "no-cache",
+    }
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="{target.name}"'
     return FileResponse(target, media_type=media, headers=headers)
 
 
