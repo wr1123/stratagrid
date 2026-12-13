@@ -2293,3 +2293,80 @@ if (IS_EMBED && stage && svg) {
     }
   }, { capture: true, passive: true });
 }
+
+// --- Descarga SVG / PNG en modo embed (v1.13.8) ---
+if (IS_EMBED) {
+  const embedSlug = () =>
+    (state.title || "arquitectura")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "arquitectura";
+
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+  };
+
+  async function runEmbedExport(format, scale = 2) {
+    const theme = state.theme || "dark";
+    const name = `${embedSlug()}-${theme}`;
+    if (format === "svg") {
+      const svgStr = generateCleanSvg(state, { theme, transparentBg: false });
+      downloadBlob(new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" }), `${name}.svg`);
+      return;
+    }
+    if (format === "png") {
+      const blob = await exportSvgToPng(state, { theme, transparentBg: false, scale });
+      downloadBlob(blob, `${name}_${scale}x.png`);
+    }
+  }
+
+  if (!document.getElementById("sgEmbedExportBar")) {
+    const bar = document.createElement("div");
+    bar.id = "sgEmbedExportBar";
+    bar.className = "sg-embed-export";
+
+    const btnSvg = document.createElement("button");
+    btnSvg.type = "button";
+    btnSvg.textContent = "⬇ SVG";
+    btnSvg.title = "Descargar diagrama en SVG";
+    btnSvg.addEventListener("click", (e) => {
+      e.stopPropagation();
+      runEmbedExport("svg");
+    });
+
+    const btnPng = document.createElement("button");
+    btnPng.type = "button";
+    btnPng.textContent = "⬇ PNG";
+    btnPng.title = "Descargar diagrama en PNG (2x)";
+    btnPng.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const prev = btnPng.textContent;
+      btnPng.disabled = true;
+      btnPng.textContent = "…";
+      try {
+        await runEmbedExport("png", 2);
+      } finally {
+        btnPng.disabled = false;
+        btnPng.textContent = prev;
+      }
+    });
+
+    bar.append(btnSvg, btnPng);
+    document.body.appendChild(bar);
+  }
+
+  window.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (!msg || msg.type !== "stratagrid:export") return;
+    runEmbedExport(msg.format === "png" ? "png" : "svg", Number(msg.scale) || 2).catch(() => {});
+  });
+}
