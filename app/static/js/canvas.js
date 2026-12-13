@@ -16,6 +16,7 @@ import { initV14 } from "./v14.js?v=22";
 
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const IS_EMBED = URL_PARAMS.get("embed") === "1" || URL_PARAMS.get("embed") === "true";
+const isMobileEmbed = () => IS_EMBED && (window.innerWidth <= 768 || window.matchMedia("(pointer: coarse)").matches);
 if (IS_EMBED) {
   document.body.classList.add("embed-mode");
 }
@@ -566,6 +567,7 @@ let connectingFrom = null;
 function attachNodeInteractions(el, node) {
   el.querySelectorAll(".node-port").forEach((portEl) => {
     portEl.addEventListener("pointerdown", (e) => {
+      if (IS_EMBED) return;
       e.stopPropagation();
       const portName = portEl.dataset.port;
       const startPt = getPortCoords(node, portName);
@@ -765,6 +767,7 @@ function attachNodeInteractions(el, node) {
 
   // Soporte táctil nativo directo para iOS Safari / Android Chrome
   el.addEventListener("touchstart", (e) => {
+    if (IS_EMBED || node.locked) return;
     if (e.touches.length !== 1) return;
     const t = e.touches[0];
     if (e.target.classList.contains("node-port")) return;
@@ -783,6 +786,7 @@ function attachNodeInteractions(el, node) {
   }, { passive: false });
 
   el.addEventListener("touchmove", (e) => {
+    if (IS_EMBED) return;
     if (e.touches.length !== 1) return;
     const t = e.touches[0];
     if (el._touchResize) {
@@ -830,6 +834,7 @@ svg.addEventListener("pointermove", (e) => {
     state.viewport.x = e.clientX - panStart.x;
     state.viewport.y = e.clientY - panStart.y;
     svg.addEventListener("touchstart", (e) => {
+  if (isMobileEmbed()) return;
   if (e.target.closest(".diag-node") || e.target.closest(".diag-edge")) return;
   if (e.touches.length === 1) {
     const t = e.touches[0];
@@ -843,6 +848,7 @@ svg.addEventListener("pointermove", (e) => {
 }, { passive: false });
 
 svg.addEventListener("touchmove", (e) => {
+  if (isMobileEmbed()) return;
   if (e.touches.length === 1 && svg._touchPan) {
     e.preventDefault();
     const t = e.touches[0];
@@ -1680,6 +1686,7 @@ let isPanning = false;
 let panStart = { x: 0, y: 0 };
 
 svg.addEventListener("pointerdown", (e) => {
+  if (isMobileEmbed()) return;
   const hitNodeEl = e.target.closest?.(".diag-node");
   const hitNodeObj = hitNodeEl ? state.nodes.find((n) => n.id === hitNodeEl.dataset.id) : null;
   const isBg = e.target.id === "gridBackdrop" || e.target === svg || (lassoMode && hitNodeObj?.kind === "group");

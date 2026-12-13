@@ -138,3 +138,33 @@ body.sg-embed-mode {
     transform-origin: bottom right;
   }
 }
+
+/* v1.13.5: Embed móvil 100% estático, responsivo y sin secuestrar scroll */
+body.embed-mode .diag-node,
+body.embed-mode .diag-node *,
+body.embed-mode .node-port,
+body.embed-mode .resize-handle,
+body.sg-embed-mode .diag-node,
+body.sg-embed-mode .diag-node *,
+body.sg-embed-mode .node-port,
+body.sg-embed-mode .resize-handle {
+  cursor: default !important;
+  pointer-events: none !important;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  body.embed-mode .canvas-stage,
+  body.embed-mode .canvas-stage svg,
+  body.sg-embed-mode .canvas-stage,
+  body.sg-embed-mode .canvas-stage svg {
+    touch-action: pan-y !important;
+  }
+  body.embed-mode .embed-badge,
+  body.sg-embed-mode .embed-badge,
+  body.embed-mode .zoom-hud,
+  body.sg-embed-mode .zoom-hud,
+  body.embed-mode .sg-mobile-fit,
+  body.sg-embed-mode .sg-mobile-fit {
+    display: none !important;
+  }
+}
