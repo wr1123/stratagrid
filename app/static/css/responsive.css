@@ -139,7 +139,7 @@ body.sg-embed-mode {
   }
 }
 
-/* v1.13.6: Embed móvil responsivo (nodos bloqueados + pan/zoom fluido + botón encuadrar) */
+/* v1.13.7: Embed móvil con nodos fijos, pan/pinch nativo y barra compacta [−][+][⤢] */
 body.embed-mode .diag-node,
 body.embed-mode .diag-node *,
 body.embed-mode .node-port,
@@ -162,17 +162,32 @@ body.sg-embed-mode .canvas-stage svg {
 @media (max-width: 768px), (pointer: coarse) {
   body.embed-mode .embed-badge,
   body.sg-embed-mode .embed-badge,
-  body.embed-mode .zoom-hud,
-  body.sg-embed-mode .zoom-hud {
-    display: none !important;
-  }
   body.embed-mode .sg-mobile-fit,
   body.sg-embed-mode .sg-mobile-fit {
-    display: inline-flex !important;
+    display: none !important;
+  }
+  body.embed-mode .zoom-hud,
+  body.sg-embed-mode .zoom-hud {
+    display: flex !important;
+    top: auto !important;
     bottom: 10px !important;
     right: 10px !important;
-    width: 38px !important;
-    height: 38px !important;
-    font-size: 16px !important;
+    left: auto !important;
+    padding: 4px !important;
+    gap: 2px !important;
+    z-index: 60 !important;
+  }
+  body.embed-mode .zoom-hud #zoomLabel,
+  body.embed-mode .zoom-hud #btnZoomReset,
+  body.sg-embed-mode .zoom-hud #zoomLabel,
+  body.sg-embed-mode .zoom-hud #btnZoomReset {
+    display: none !important;
+  }
+  body.embed-mode .zoom-hud button,
+  body.sg-embed-mode .zoom-hud button {
+    min-width: 34px;
+    height: 34px;
+    font-size: 16px;
+    touch-action: manipulation;
   }
 }

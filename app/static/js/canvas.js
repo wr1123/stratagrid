@@ -2200,9 +2200,9 @@ window.buildExportSvg = (opts = {}) => generateCleanSvg(state, {
   transparentBg: Boolean(opts.transparentBg),
 });
 
-// --- Auto-encuadre responsivo en modo embed (v1.13.6) ---
+// --- Auto-encuadre responsivo y gestos táctiles en modo embed (v1.13.7) ---
 window.fitDiagramToViewport = fitDiagramToViewport;
-if (IS_EMBED) {
+if (IS_EMBED && stage && svg) {
   let lastFitW = 0;
   let lastFitH = 0;
   const refitEmbed = (force = false) => {
@@ -2214,11 +2214,82 @@ if (IS_EMBED) {
     const pad = rect.width <= 640 ? 14 : 32;
     requestAnimationFrame(() => fitDiagramToViewport(pad));
   };
-  if (typeof ResizeObserver !== "undefined" && stage) {
+
+  if (typeof ResizeObserver !== "undefined") {
     new ResizeObserver(() => refitEmbed(false)).observe(stage);
   }
   window.addEventListener("resize", () => refitEmbed(false));
   window.addEventListener("orientationchange", () => setTimeout(() => refitEmbed(true), 180));
-  // Esperar a que termine de decodificarse #data=
   [80, 250, 600, 1100].forEach((ms) => setTimeout(() => refitEmbed(true), ms));
+
+  // Controlador único en captura: 1 dedo = pan, 2 dedos = pinch-to-zoom anclado al centro
+  let panOrigin = null;
+  let pinchOrigin = null;
+
+  const isControlTarget = (t) => Boolean(t && t.closest && t.closest("button, a, .zoom-hud, .sg-mobile-fit"));
+  const touchDist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+  const touchMid = (a, b) => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+
+  stage.addEventListener("touchstart", (e) => {
+    if (isControlTarget(e.target)) return;
+    if (e.touches.length === 1) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pinchOrigin = null;
+      const t = e.touches[0];
+      panOrigin = { x: t.clientX - state.viewport.x, y: t.clientY - state.viewport.y };
+    } else if (e.touches.length === 2) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      panOrigin = null;
+      const rect = svg.getBoundingClientRect();
+      const mid = touchMid(e.touches[0], e.touches[1]);
+      pinchOrigin = {
+        dist: Math.max(10, touchDist(e.touches[0], e.touches[1])),
+        scale: state.viewport.scale,
+        vx: state.viewport.x,
+        vy: state.viewport.y,
+        mx: mid.x - rect.left,
+        my: mid.y - rect.top,
+      };
+    }
+  }, { capture: true, passive: false });
+
+  stage.addEventListener("touchmove", (e) => {
+    if (isControlTarget(e.target)) return;
+    if (e.touches.length === 1 && panOrigin) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const t = e.touches[0];
+      state.viewport.x = t.clientX - panOrigin.x;
+      state.viewport.y = t.clientY - panOrigin.y;
+      applyViewport();
+    } else if (e.touches.length === 2 && pinchOrigin) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const rect = svg.getBoundingClientRect();
+      const dist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+      const mid = touchMid(e.touches[0], e.touches[1]);
+      const curMx = mid.x - rect.left;
+      const curMy = mid.y - rect.top;
+      const nextScale = Math.min(3.0, Math.max(0.15, pinchOrigin.scale * (dist / pinchOrigin.dist)));
+      const ratio = nextScale / pinchOrigin.scale;
+      state.viewport.scale = nextScale;
+      state.viewport.x = curMx - (pinchOrigin.mx - pinchOrigin.vx) * ratio;
+      state.viewport.y = curMy - (pinchOrigin.my - pinchOrigin.vy) * ratio;
+      applyViewport();
+    }
+  }, { capture: true, passive: false });
+
+  stage.addEventListener("touchend", (e) => {
+    if (isControlTarget(e.target)) return;
+    if (e.touches.length === 1) {
+      pinchOrigin = null;
+      const t = e.touches[0];
+      panOrigin = { x: t.clientX - state.viewport.x, y: t.clientY - state.viewport.y };
+    } else if (e.touches.length === 0) {
+      panOrigin = null;
+      pinchOrigin = null;
+    }
+  }, { capture: true, passive: true });
 }
