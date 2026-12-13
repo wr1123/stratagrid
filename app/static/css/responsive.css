@@ -121,3 +121,20 @@ body.sg-embed-mode {
     display: inline-flex;
   }
 }
+
+/* Embed móvil limpio: sin encimar título y zoom HUD */
+@media (max-width: 640px) {
+  body.embed-mode .embed-badge,
+  body.sg-embed-mode .embed-badge {
+    display: none !important;
+  }
+  body.embed-mode .zoom-hud,
+  body.sg-embed-mode .zoom-hud {
+    top: auto !important;
+    bottom: 8px !important;
+    right: 8px !important;
+    left: auto !important;
+    transform: scale(0.9);
+    transform-origin: bottom right;
+  }
+}

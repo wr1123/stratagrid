@@ -2016,7 +2016,7 @@ function fitDiagramToViewport(padding = 48) {
   const bh = Math.max(100, maxY - minY);
   const scale = Math.min(
     1.25,
-    Math.max(0.25, Math.min((rect.width - padding * 2) / bw, (rect.height - padding * 2) / bh))
+    Math.max(0.15, Math.min((rect.width - padding * 2) / bw, (rect.height - padding * 2) / bh))
   );
   state.viewport.scale = scale;
   state.viewport.x = (rect.width - bw * scale) / 2 - minX * scale;
