@@ -16,7 +16,6 @@ import { initV14 } from "./v14.js?v=22";
 
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const IS_EMBED = URL_PARAMS.get("embed") === "1" || URL_PARAMS.get("embed") === "true";
-const isMobileEmbed = () => IS_EMBED && (window.innerWidth <= 768 || window.matchMedia("(pointer: coarse)").matches);
 if (IS_EMBED) {
   document.body.classList.add("embed-mode");
 }
@@ -834,8 +833,7 @@ svg.addEventListener("pointermove", (e) => {
     state.viewport.x = e.clientX - panStart.x;
     state.viewport.y = e.clientY - panStart.y;
     svg.addEventListener("touchstart", (e) => {
-  if (isMobileEmbed()) return;
-  if (e.target.closest(".diag-node") || e.target.closest(".diag-edge")) return;
+  if (!IS_EMBED && (e.target.closest(".diag-node") || e.target.closest(".diag-edge"))) return;
   if (e.touches.length === 1) {
     const t = e.touches[0];
     svg._touchPan = { sx: t.clientX - state.viewport.x, sy: t.clientY - state.viewport.y };
@@ -848,7 +846,6 @@ svg.addEventListener("pointermove", (e) => {
 }, { passive: false });
 
 svg.addEventListener("touchmove", (e) => {
-  if (isMobileEmbed()) return;
   if (e.touches.length === 1 && svg._touchPan) {
     e.preventDefault();
     const t = e.touches[0];
@@ -892,7 +889,7 @@ applyViewport();
     const dx = e.touches[0].clientX - e.touches[1].clientX;
     const dy = e.touches[0].clientY - e.touches[1].clientY;
     const dist = Math.hypot(dx, dy);
-    const nextScale = Math.min(2.4, Math.max(0.35, svg._pinch.scale * (dist / svg._pinch.dist)));
+    const nextScale = Math.min(2.4, Math.max(0.15, svg._pinch.scale * (dist / svg._pinch.dist)));
     state.viewport.scale = Number(nextScale.toFixed(2));
     applyViewport();
   }
@@ -1686,7 +1683,7 @@ let isPanning = false;
 let panStart = { x: 0, y: 0 };
 
 svg.addEventListener("pointerdown", (e) => {
-  if (isMobileEmbed()) return;
+  if (e.pointerType === "touch") return;
   const hitNodeEl = e.target.closest?.(".diag-node");
   const hitNodeObj = hitNodeEl ? state.nodes.find((n) => n.id === hitNodeEl.dataset.id) : null;
   const isBg = e.target.id === "gridBackdrop" || e.target === svg || (lassoMode && hitNodeObj?.kind === "group");
@@ -1785,7 +1782,7 @@ svg.addEventListener("wheel", (e) => {
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
   const factor = e.deltaY < 0 ? 1.1 : 0.9;
-  const nextScale = Math.min(2.5, Math.max(0.35, state.viewport.scale * factor));
+  const nextScale = Math.min(2.5, Math.max(0.15, state.viewport.scale * factor));
   const ratio = nextScale / state.viewport.scale;
   state.viewport.x = mx - (mx - state.viewport.x) * ratio;
   state.viewport.y = my - (my - state.viewport.y) * ratio;
@@ -1798,7 +1795,7 @@ document.getElementById("btnZoomIn").addEventListener("click", () => {
   applyViewport();
 });
 document.getElementById("btnZoomOut").addEventListener("click", () => {
-  state.viewport.scale = Math.max(0.35, state.viewport.scale / 1.15);
+  state.viewport.scale = Math.max(0.15, state.viewport.scale / 1.15);
   applyViewport();
 });
 document.getElementById("btnZoomReset").addEventListener("click", () => {
@@ -2202,3 +2199,26 @@ window.buildExportSvg = (opts = {}) => generateCleanSvg(state, {
   theme: opts.theme || state.theme || "dark",
   transparentBg: Boolean(opts.transparentBg),
 });
+
+// --- Auto-encuadre responsivo en modo embed (v1.13.6) ---
+window.fitDiagramToViewport = fitDiagramToViewport;
+if (IS_EMBED) {
+  let lastFitW = 0;
+  let lastFitH = 0;
+  const refitEmbed = (force = false) => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height || !state.nodes.length) return;
+    if (!force && Math.abs(rect.width - lastFitW) < 8 && Math.abs(rect.height - lastFitH) < 8) return;
+    lastFitW = rect.width;
+    lastFitH = rect.height;
+    const pad = rect.width <= 640 ? 14 : 32;
+    requestAnimationFrame(() => fitDiagramToViewport(pad));
+  };
+  if (typeof ResizeObserver !== "undefined" && stage) {
+    new ResizeObserver(() => refitEmbed(false)).observe(stage);
+  }
+  window.addEventListener("resize", () => refitEmbed(false));
+  window.addEventListener("orientationchange", () => setTimeout(() => refitEmbed(true), 180));
+  // Esperar a que termine de decodificarse #data=
+  [80, 250, 600, 1100].forEach((ms) => setTimeout(() => refitEmbed(true), ms));
+}

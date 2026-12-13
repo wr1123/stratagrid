@@ -139,7 +139,7 @@ body.sg-embed-mode {
   }
 }
 
-/* v1.13.5: Embed móvil 100% estático, responsivo y sin secuestrar scroll */
+/* v1.13.6: Embed móvil responsivo (nodos bloqueados + pan/zoom fluido + botón encuadrar) */
 body.embed-mode .diag-node,
 body.embed-mode .diag-node *,
 body.embed-mode .node-port,
@@ -148,23 +148,31 @@ body.sg-embed-mode .diag-node,
 body.sg-embed-mode .diag-node *,
 body.sg-embed-mode .node-port,
 body.sg-embed-mode .resize-handle {
-  cursor: default !important;
+  cursor: grab !important;
   pointer-events: none !important;
 }
 
+body.embed-mode .canvas-stage,
+body.embed-mode .canvas-stage svg,
+body.sg-embed-mode .canvas-stage,
+body.sg-embed-mode .canvas-stage svg {
+  touch-action: none !important;
+}
+
 @media (max-width: 768px), (pointer: coarse) {
-  body.embed-mode .canvas-stage,
-  body.embed-mode .canvas-stage svg,
-  body.sg-embed-mode .canvas-stage,
-  body.sg-embed-mode .canvas-stage svg {
-    touch-action: pan-y !important;
-  }
   body.embed-mode .embed-badge,
   body.sg-embed-mode .embed-badge,
   body.embed-mode .zoom-hud,
-  body.sg-embed-mode .zoom-hud,
+  body.sg-embed-mode .zoom-hud {
+    display: none !important;
+  }
   body.embed-mode .sg-mobile-fit,
   body.sg-embed-mode .sg-mobile-fit {
-    display: none !important;
+    display: inline-flex !important;
+    bottom: 10px !important;
+    right: 10px !important;
+    width: 38px !important;
+    height: 38px !important;
+    font-size: 16px !important;
   }
 }
