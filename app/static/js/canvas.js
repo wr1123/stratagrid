@@ -149,6 +149,21 @@ function showToast(msg) {
   showToast._t = setTimeout(() => toastEl.classList.add("hidden"), 2400);
 }
 
+function renderRichTextHtml(raw, fallbackColor) {
+  const txt = String(raw || "");
+  if (!txt || typeof window.katex === "undefined" || !txt.includes("$")) return null;
+  const html = txt
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, e) => {
+      try { return window.katex.renderToString(e.trim(), { displayMode: true, throwOnError: false }); }
+      catch { return escapeHtml(e); }
+    })
+    .replace(/\$([^$\n]+?)\$/g, (_, e) => {
+      try { return window.katex.renderToString(e.trim(), { displayMode: false, throwOnError: false }); }
+      catch { return escapeHtml(e); }
+    });
+  return `<div class="sg-katex-fo" style="color:${fallbackColor || "var(--diag-ink)"}">${html}</div>`;
+}
+
 function escapeHtml(str = "") {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -523,6 +538,35 @@ function renderDiagram() {
         <text x="14" y="26" fill="var(--diag-ink)" font-size="12" font-weight="700">${escapeHtml(node.title)}</text>
         <text x="14" y="45" fill="var(--diag-muted)" font-size="11">${escapeHtml(node.subtitle)}</text>
       `;
+    } else if (node.kind === "neuron") {
+      const r = Math.min(node.width, node.height) / 2, cx = node.width / 2, cy = node.height / 2;
+      const fillOp = node.meta?.fillOpacity ?? 0.34;
+      bodyHtml = `<circle class="node-outline" cx="${cx}" cy="${cy}" r="${r + 2}" fill="transparent" />`
+        + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${node.accent}" fill-opacity="${fillOp}" stroke="${node.accent}" stroke-width="1.35" />`;
+    } else if (node.kind === "ellipsis") {
+      bodyHtml = `<rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" fill="transparent" />`
+        + `<text x="${node.width / 2}" y="${node.height / 2 + 7}" text-anchor="middle" fill="${node.accent}" font-size="22" font-weight="700">⋮</text>`;
+    } else if (node.kind === "nn_header") {
+      const cx = node.width / 2, actRaw = node.meta?.act || "";
+      const katexAct = renderRichTextHtml(actRaw, "var(--diag-muted)");
+      const actSvg = katexAct
+        ? `<foreignObject x="0" y="39" width="${node.width}" height="28">${katexAct}</foreignObject>`
+        : `<text x="${cx}" y="54" text-anchor="middle" fill="var(--diag-muted)" font-size="11.5">${escapeHtml(actRaw)}</text>`;
+      bodyHtml = `<rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" fill="transparent" />`
+        + `<text x="${cx}" y="18" text-anchor="middle" fill="${node.accent}" font-size="13.5" font-weight="700">${escapeHtml(node.title)}</text>`
+        + `<text x="${cx}" y="36" text-anchor="middle" fill="var(--diag-ink)" font-size="12">${escapeHtml(node.subtitle || "")}</text>${actSvg}`;
+    } else if (node.kind === "nn_bracket") {
+      const w = node.width;
+      bodyHtml = `<rect class="node-outline" x="0" y="0" width="${w}" height="${node.height}" fill="transparent" />`
+        + `<polyline points="0,0 0,8 ${w},8 ${w},0" fill="none" stroke="${node.accent}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />`
+        + `<text x="${w / 2}" y="27" text-anchor="middle" fill="${node.accent}" font-size="12.5" font-weight="700">${escapeHtml(node.title)}</text>`;
+    } else if (node.kind === "formula") {
+      const katexHtml = renderRichTextHtml(node.title || "$$E=mc^2$$", "var(--diag-ink)")
+        || `<div class="sg-katex-fo" style="color:var(--diag-ink);font-family:ui-monospace,monospace;">${escapeHtml(node.title || "")}</div>`;
+      const box = node.meta?.framed !== false
+        ? `<rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" rx="10" fill="var(--diag-card)" stroke="${node.accent || "#334155"}" stroke-width="1.2" />`
+        : `<rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" fill="transparent" />`;
+      bodyHtml = `${box}<foreignObject x="8" y="4" width="${Math.max(20, node.width - 16)}" height="${Math.max(20, node.height - 8)}">${katexHtml}</foreignObject>`;
     } else {
       const glyph = GLYPHS[node.icon] || GLYPHS.container;
       const cx = node.width / 2;

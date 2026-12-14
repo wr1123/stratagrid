@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 class DiagramNode(BaseModel):
     id: str
-    kind: Literal["node", "group", "note"] = "node"
+    kind: Literal["node", "group", "note", "neuron", "ellipsis", "nn_header", "nn_bracket", "formula"] = "node"
     category: str = "general"
     icon: str = "box"
     title: str = "Nodo"

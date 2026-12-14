@@ -160,6 +160,20 @@ export function generateCleanSvg(docState, options = {}) {
           `<text x="14" y="45" fill="${t.muted}" font-size="11">${escapeXml(node.subtitle)}</text>` +
           `</g>`
       );
+    } else if (node.kind === "neuron") {
+      const r = Math.min(node.width, node.height) / 2, cx = node.width / 2, cy = node.height / 2;
+      nodesXml.push(`    <g transform="translate(${node.x}, ${node.y})"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${node.accent}" fill-opacity="${node.meta?.fillOpacity ?? 0.34}" stroke="${node.accent}" stroke-width="1.35" /></g>`);
+    } else if (node.kind === "ellipsis") {
+      nodesXml.push(`    <g transform="translate(${node.x}, ${node.y})"><text x="${node.width / 2}" y="${node.height / 2 + 7}" text-anchor="middle" fill="${node.accent}" font-size="22" font-weight="700">⋮</text></g>`);
+    } else if (node.kind === "nn_header") {
+      const cx = node.width / 2, act = String(node.meta?.act || "").replace(/\$/g, "");
+      nodesXml.push(`    <g transform="translate(${node.x}, ${node.y})"><text x="${cx}" y="18" text-anchor="middle" fill="${node.accent}" font-size="13.5" font-weight="700">${escapeXml(node.title)}</text><text x="${cx}" y="36" text-anchor="middle" fill="${t.ink}" font-size="12">${escapeXml(node.subtitle || "")}</text><text x="${cx}" y="54" text-anchor="middle" fill="${t.muted}" font-size="11.5">${escapeXml(act)}</text></g>`);
+    } else if (node.kind === "nn_bracket") {
+      const w = node.width;
+      nodesXml.push(`    <g transform="translate(${node.x}, ${node.y})"><polyline points="0,0 0,8 ${w},8 ${w},0" fill="none" stroke="${node.accent}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /><text x="${w / 2}" y="27" text-anchor="middle" fill="${node.accent}" font-size="12.5" font-weight="700">${escapeXml(node.title)}</text></g>`);
+    } else if (node.kind === "formula") {
+      const f = String(node.title || "").replace(/\$/g, "");
+      nodesXml.push(`    <g transform="translate(${node.x}, ${node.y})"><rect x="0" y="0" width="${node.width}" height="${node.height}" rx="10" fill="${t.card}" stroke="${node.accent || t.border}" stroke-width="1.2" /><text x="${node.width / 2}" y="${node.height / 2 + 5}" text-anchor="middle" fill="${t.ink}" font-size="13" font-family="ui-monospace, monospace">${escapeXml(f)}</text></g>`);
     } else {
       const glyph = GLYPHS[node.icon] || GLYPHS.container;
       const cx = node.width / 2;
