@@ -1,7 +1,7 @@
 use std::env;
 use std::path::PathBuf;
 
-pub const APP_VERSION: &str = "2.0.0";
+pub const APP_VERSION: &str = "2.0.1";
 pub const COOKIE_NAME: &str = "sg_session";
 
 #[derive(Clone, Debug)]
