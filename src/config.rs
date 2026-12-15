@@ -51,7 +51,7 @@ impl Config {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(8000),
             data_dir: PathBuf::from(env::var("DATA_DIR").unwrap_or_else(|_| "data".into())),
-            static_dir: PathBuf::from(env::var("STATIC_DIR").unwrap_or_else(|_| "app/static".into())),
+            static_dir: PathBuf::from(env::var("STATIC_DIR").unwrap_or_else(|_| "static".into())),
             auth_required: env_flag("AUTH_REQUIRED", false),
             allow_public_signup: env_flag("ALLOW_PUBLIC_SIGNUP", true),
             signup_role: env::var("SIGNUP_ROLE")
