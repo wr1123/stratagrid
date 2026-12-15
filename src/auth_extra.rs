@@ -333,15 +333,16 @@ async fn register(
     let disp: String = body.display_name.trim().chars().take(80).collect();
 
     sqlx::query(
-        "INSERT INTO users (username, display_name, password_hash, role_id, is_active, email, email_verified,
+        "INSERT INTO users (username, display_name, password_hash, role_id, is_active, created_at, email, email_verified,
                             verify_token_hash, verify_expires_at, verify_code_hash, verify_code_expires_at,
                             verify_attempts, verify_activates, avatar_url)
-         VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, 0, 1, '')",
+         VALUES (?, ?, ?, ?, 0, ?, ?, 0, ?, ?, ?, ?, 0, 1, '')",
     )
     .bind(uname)
     .bind(disp)
     .bind(pw_hash)
     .bind(role_id)
+    .bind(format_sqlite_utc(now))
     .bind(&email)
     .bind(sha256_hex(&raw_token))
     .bind(format_sqlite_utc(now + Duration::hours(24)))
@@ -647,14 +648,16 @@ async fn admin_create_user(
 
     let pw_hash = hash_password(body.password).await?;
     let res = sqlx::query(
-        "INSERT INTO users (username, display_name, email, email_verified, password_hash, role_id, is_active, avatar_url)
-         VALUES (?, ?, ?, 1, ?, ?, 1, '')",
+        "INSERT INTO users (username, display_name, email, email_verified, password_hash, role_id, is_active, created_at,
+                            verify_token_hash, verify_code_hash, verify_attempts, verify_activates, avatar_url)
+         VALUES (?, ?, ?, 1, ?, ?, 1, ?, '', '', 0, 0, '')",
     )
     .bind(&username)
     .bind(&display_name)
     .bind(&email)
     .bind(pw_hash)
     .bind(role_id)
+    .bind(format_sqlite_utc(Utc::now()))
     .execute(&state.db)
     .await?;
 
