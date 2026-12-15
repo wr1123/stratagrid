@@ -2430,8 +2430,12 @@ if (IS_EMBED) {
     if ("selectedNodeId" in state) state.selectedNodeId = null;
     if ("selectedEdgeId" in state) state.selectedEdgeId = null;
     if ("selectedId" in state) state.selectedId = null;
-    if (state.selectedIds && typeof state.selectedIds.clear === "function") state.selectedIds.clear();
+    if ("selectedType" in state) state.selectedType = null;
+    if (Array.isArray(state.selectedIds)) state.selectedIds = [];
+    else if (state.selectedIds && typeof state.selectedIds.clear === "function") state.selectedIds.clear();
     commitChange();
+    renderDiagram();
+    renderInspector();
     showToast("🧹 Lienzo limpio (Ctrl+Z para deshacer)");
   });
 })();
