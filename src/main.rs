@@ -16,7 +16,9 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use axum::{
-    extract::State,
+    extract::{DefaultBodyLimit, State},
+    middleware::{self, Next},
+    http::{HeaderValue, Request},
     http::{header, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::get,
@@ -90,6 +92,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route_service("/favicon.svg", ServeFile::new(static_dir.join("favicon.svg")))
         .route_service("/favicon.ico", ServeFile::new(static_dir.join("favicon.svg")))
         .nest_service("/static", ServeDir::new(static_dir))
+        .layer(DefaultBodyLimit::max(12 * 1024 * 1024))
+        .layer(middleware::from_fn(security_headers))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(state);
@@ -119,4 +123,24 @@ async fn shutdown_signal() {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
+}
+
+async fn security_headers(req: Request<axum::body::Body>, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "frame-ancestors 'self' https://portfolio.blackrose57.com https://projects.blackrose57.com https://dev.portfolio.blackrose57.com https://dev.projects.blackrose57.com",
+        ),
+    );
+    res
 }

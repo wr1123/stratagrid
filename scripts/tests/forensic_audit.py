@@ -81,7 +81,7 @@ def main():
     anon, _ = make_client()
     st, hdrs, _ = anon("GET", f"{B}/login")
     rec("headers", "GET /login disponible", "PASS" if st == 200 else "FAIL", f"HTTP {st}")
-    for h in ("x-content-type-options", "x-frame-options", "referrer-policy"):
+    for h in ("x-content-type-options", "content-security-policy", "referrer-policy"):
         val = hdrs.get(h, "")
         rec("headers", f"Cabecera {h}", "PASS" if val else "WARN", val or "ausente (recomendado añadir en Axum o Cloudflare)")
     srv = hdrs.get("server", "")
