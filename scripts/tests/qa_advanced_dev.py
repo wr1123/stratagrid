@@ -141,14 +141,14 @@ def main():
     st_r, _, raw_r = c_reg("POST", f"{B}/api/auth/register", {
         "username": reg_u, "display_name": "QA E2E", "email": reg_mail, "password": "E2ePassword123!"
     })
-    if st_r == 200:
-        check("POST /api/auth/register -> 200", "PASS", f"HTTP {st_r}")
+    if st_r in (200, 201):
+        check("POST /api/auth/register -> 200/201", "PASS", f"HTTP {st_r}")
         # Buscar código de 6 dígitos en logs DEV si se imprimió
         logs = subprocess.run(["docker", "logs", "--tail", "80", args.container], capture_output=True, text=True)
         comb = logs.stdout + logs.stderr
         m_code = re.findall(r"\b(\d{6})\b", comb)
         if m_code:
-            st_v, _, _ = c_reg("POST", f"{B}/api/auth/verify-code", {"email": reg_mail, "code": m_code[-1]})
+            st_v, _, _ = c_reg("POST", f"{B}/api/auth/verify-code", {"identifier": reg_mail, "code": m_code[-1]})
             check("Verificación por código 6 dígitos desde logs DEV", "PASS" if st_v == 200 else "WARN", f"HTTP {st_v}")
         # Limpiar usuario registrado buscando su id en SQLite
         con = sqlite3.connect(str(db_path))

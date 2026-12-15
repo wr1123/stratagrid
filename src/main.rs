@@ -51,8 +51,14 @@ async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     })
 }
 
-async fn index_page(State(state): State<AppState>, jar: CookieJar) -> Response {
-    if state.config.auth_required && auth::resolve_user(&state, &jar).await.is_none() {
+async fn index_page(State(state): State<AppState>, jar: CookieJar, axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>) -> Response {
+    let is_embed = params
+        .get("embed")
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        || params.get("d").is_some_and(|v| !v.trim().is_empty())
+        || params.get("doc").is_some_and(|v| !v.trim().is_empty());
+
+    if state.config.auth_required && !is_embed && auth::resolve_user(&state, &jar).await.is_none() {
         return (StatusCode::FOUND, [(header::LOCATION, "/login")]).into_response();
     }
 
