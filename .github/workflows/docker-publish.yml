@@ -20,18 +20,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.12"
+          components: clippy
 
-      - name: Install Python dependencies
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Clippy & Rust tests
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt -r requirements-dev.txt
-
-      - name: Run backend & parser tests (pytest)
-        run: python -m pytest -v
+          cargo clippy --all-targets -- -D warnings
+          cargo test --verbose
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
@@ -41,7 +41,7 @@ jobs:
       - name: Validate JS ES Modules syntax
         run: |
           set -e
-          for f in app/static/js/*.js; do
+          for f in static/js/*.js; do
             cp "$f" /tmp/check.mjs
             node --check /tmp/check.mjs
             echo "✓ Syntax OK: $f"
