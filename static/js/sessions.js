@@ -4,7 +4,6 @@
   const skipRecover = !!qs.get("id") || /data=/.test(location.hash);
 
   const FORMAT = "stratagrid", FORMAT_VERSION = 1;
-  const LS_KEY = "sg:draft", SS_KEY = "sg:sid";
   const IDLE_MS = 5 * 60 * 1000; // 5 minutos sin actividad
 
   const css = document.createElement("style");
@@ -53,6 +52,23 @@
       return doc;
     };
 
+    let serverOK = false;
+    let userScope = "anon";
+    try {
+      const st = await (await fetch("/api/auth/status", { headers: { "x-sg-passive": "1" } })).json();
+      serverOK = !!st.authenticated;
+      if (serverOK && st.user) {
+        const uid = st.user.id != null ? String(st.user.id) : "";
+        const uname = String(st.user.username || "").toLowerCase();
+        userScope = "u:" + uid + ":" + uname;
+      }
+    } catch (_) { serverOK = false; }
+
+    const LS_KEY = "sg:draft:" + userScope;
+    const SS_KEY = "sg:sid:" + userScope;
+    // Purgar claves globales legadas para evitar fugas entre cuentas en el mismo navegador
+    try { localStorage.removeItem("sg:draft"); sessionStorage.removeItem("sg:sid"); } catch (_) {}
+
     let sid = null;
     try { sid = sessionStorage.getItem(SS_KEY); } catch (_) {}
     if (!sid) { sid = newId(); try { sessionStorage.setItem(SS_KEY, sid); } catch (_) {} }
@@ -61,7 +77,6 @@
     const localSet = (doc) => { try { localStorage.setItem(LS_KEY, JSON.stringify({ saved_at: new Date().toISOString(), document: doc })); } catch (_) {} };
     const localClear = () => { try { localStorage.removeItem(LS_KEY); } catch (_) {} };
 
-    let serverOK = false;
     async function srv(method, path, body) {
       const r = await fetch("/api/sessions" + path, {
         method,
@@ -72,11 +87,6 @@
       if (!r.ok) throw new Error("HTTP " + r.status);
       return r.json();
     }
-
-    try {
-      const s = await (await fetch("/api/auth/status", { headers: { "x-sg-passive": "1" } })).json();
-      serverOK = !!s.authenticated;
-    } catch (_) { serverOK = false; }
 
     function setBadge(text) {
       let b = document.getElementById("sgDraftBadge");
@@ -166,6 +176,9 @@
       try {
         const url = new URL(typeof a[0] === "string" ? a[0] : a[0].url, location.href);
         const method = ((a[1] && a[1].method) || (a[0] && a[0].method) || "GET").toUpperCase();
+        if (method === "POST" && url.pathname === "/api/auth/logout") {
+          try { sessionStorage.removeItem(SS_KEY); } catch (_) {}
+        }
         if (res.ok && method === "POST" && url.pathname === "/api/diagrams") {
           if (serverOK) srv("DELETE", "/" + sid).catch(() => {});
           localClear();
@@ -194,7 +207,8 @@
     }
 
     async function discard(c) {
-      try { if (c.kind === "server") await srv("DELETE", "/" + c.id); else localClear(); } catch (_) {}
+      try { if (c.kind === "server") await srv("DELETE", "/" + c.id); } catch (_) {}
+      localClear();
     }
 
     function showBanner(c) {
