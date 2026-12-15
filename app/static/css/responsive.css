@@ -121,3 +121,111 @@ body.sg-embed-mode {
     display: inline-flex;
   }
 }
+
+/* Embed móvil limpio: sin encimar título y zoom HUD */
+@media (max-width: 640px) {
+  body.embed-mode .embed-badge,
+  body.sg-embed-mode .embed-badge {
+    display: none !important;
+  }
+  body.embed-mode .zoom-hud,
+  body.sg-embed-mode .zoom-hud {
+    top: auto !important;
+    bottom: 8px !important;
+    right: 8px !important;
+    left: auto !important;
+    transform: scale(0.9);
+    transform-origin: bottom right;
+  }
+}
+
+/* v1.13.7: Embed móvil con nodos fijos, pan/pinch nativo y barra compacta [−][+][⤢] */
+body.embed-mode .diag-node,
+body.embed-mode .diag-node *,
+body.embed-mode .node-port,
+body.embed-mode .resize-handle,
+body.sg-embed-mode .diag-node,
+body.sg-embed-mode .diag-node *,
+body.sg-embed-mode .node-port,
+body.sg-embed-mode .resize-handle {
+  cursor: grab !important;
+  pointer-events: none !important;
+}
+
+body.embed-mode .canvas-stage,
+body.embed-mode .canvas-stage svg,
+body.sg-embed-mode .canvas-stage,
+body.sg-embed-mode .canvas-stage svg {
+  touch-action: none !important;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  body.embed-mode .embed-badge,
+  body.sg-embed-mode .embed-badge,
+  body.embed-mode .sg-mobile-fit,
+  body.sg-embed-mode .sg-mobile-fit {
+    display: none !important;
+  }
+  body.embed-mode .zoom-hud,
+  body.sg-embed-mode .zoom-hud {
+    display: flex !important;
+    top: auto !important;
+    bottom: 10px !important;
+    right: 10px !important;
+    left: auto !important;
+    padding: 4px !important;
+    gap: 2px !important;
+    z-index: 60 !important;
+  }
+  body.embed-mode .zoom-hud #zoomLabel,
+  body.embed-mode .zoom-hud #btnZoomReset,
+  body.sg-embed-mode .zoom-hud #zoomLabel,
+  body.sg-embed-mode .zoom-hud #btnZoomReset {
+    display: none !important;
+  }
+  body.embed-mode .zoom-hud button,
+  body.sg-embed-mode .zoom-hud button {
+    min-width: 34px;
+    height: 34px;
+    font-size: 16px;
+    touch-action: manipulation;
+  }
+}
+
+/* v1.13.8: Botones discretos de descarga SVG / PNG en modo embed */
+.sg-embed-export {
+  position: fixed;
+  bottom: 10px;
+  left: 10px;
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.sg-embed-export button {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e2e8f0;
+  font: 600 12px/1 system-ui, -apple-system, sans-serif;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.sg-embed-export button:hover {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #ffffff;
+}
+.sg-embed-export button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

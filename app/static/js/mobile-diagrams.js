@@ -73,7 +73,7 @@
     }, { passive: true });
 
     stage.addEventListener("touchmove", (e) => {
-      if (e.touches.length !== 2 || !pinchDist) return;
+      if (isEmbed || e.touches.length !== 2 || !pinchDist) return;
       e.preventDefault();
       const t1 = e.touches[0], t2 = e.touches[1];
       const nextDist = touchDist(t1, t2);
@@ -114,7 +114,7 @@
     }, { passive: true });
 
     // 5) Botón flotante rápido "Encuadrar" en móvil
-    if (!isEmbed && !document.getElementById("sgMobileFitBtn")) {
+    if (!document.getElementById("sgMobileFitBtn")) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.id = "sgMobileFitBtn";

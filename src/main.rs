@@ -1,0 +1,102 @@
+mod auth;
+mod auth_extra;
+mod email;
+mod config;
+mod crypto;
+mod db;
+mod diagrams;
+mod error;
+mod files;
+mod parsers;
+mod sessions;
+mod state;
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+use axum::{
+    extract::State,
+    http::{header, StatusCode},
+    response::{Html, IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
+use axum_extra::extract::CookieJar;
+use serde::Serialize;
+use tower_http::{
+    compression::CompressionLayer,
+    services::{ServeDir, ServeFile},
+    trace::TraceLayer,
+};
+use tracing_subscriber::EnvFilter;
+
+use crate::config::{Config, APP_VERSION};
+use crate::state::AppState;
+
+#[derive(Serialize)]
+struct HealthResponse {
+    status: &'static str,
+    version: &'static str,
+    read_only: bool,
+}
+
+async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
+    Json(HealthResponse {
+        status: "ok",
+        version: APP_VERSION,
+        read_only: state.config.read_only,
+    })
+}
+
+async fn index_page(State(state): State<AppState>, jar: CookieJar) -> Response {
+    if state.config.auth_required && auth::resolve_user(&state, &jar).await.is_none() {
+        return (StatusCode::FOUND, [(header::LOCATION, "/login")]).into_response();
+    }
+
+    let path = state.config.static_dir.join("index.html");
+    match tokio::fs::read_to_string(&path).await {
+        Ok(html) => Html(html).into_response(),
+        Err(_) => (StatusCode::NOT_FOUND, "index.html no encontrado").into_response(),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+
+    let config = Arc::new(Config::from_env());
+    let pool = db::connect_pool(&config.db_path()).await?;
+    db::seed_defaults(&pool, &config).await?;
+
+    let static_dir = config.static_dir.clone();
+    let state = AppState {
+        config: config.clone(),
+        db: pool,
+        login_fails: Arc::new(Mutex::new(HashMap::new())),
+    };
+
+    let app = Router::new()
+        .route("/", get(index_page))
+        .route("/api/health", get(health))
+        .nest("/api/auth", auth::router())
+        .nest("/api/diagrams", diagrams::router())
+        .nest("/api/sessions", sessions::router())
+        .nest("/api/files", files::router())
+        .nest("/api/import", parsers::router())
+        .route_service("/login", ServeFile::new(static_dir.join("login.html")))
+        .route_service("/favicon.svg", ServeFile::new(static_dir.join("favicon.svg")))
+        .route_service("/favicon.ico", ServeFile::new(static_dir.join("favicon.svg")))
+        .nest_service("/static", ServeDir::new(static_dir))
+        .layer(CompressionLayer::new())
+        .layer(TraceLayer::new_for_http())
+        .with_state(state);
+
+    let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
+    tracing::info!("StrataGrid {APP_VERSION} (Rust/Axum) escuchando en http://{addr}");
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app).await?;
+    Ok(())
+}

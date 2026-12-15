@@ -5,12 +5,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>StrataGrid</title>
-  <link rel="stylesheet" href="/static/css/studio.css?v=1.13.2" />
-  <link rel="stylesheet" href="/static/css/responsive.css?v=1.13.2" />
-  <script defer src="/static/js/sessions.js?v=1.13.2"></script>
-  <script defer src="/static/js/explorer.js?v=1.13.2"></script>
-  <script defer src="/static/js/mobile-diagrams.js?v=1.13.2"></script>
-  <script src="/static/js/auth-ui.js?v=1.13.2"></script>
+  <link rel="stylesheet" href="/static/css/studio.css?v=1.13.3" />
+  <link rel="stylesheet" href="/static/css/responsive.css?v=1.14.2" />
+  <script defer src="/static/js/sessions.js?v=1.13.3"></script>
+  <script defer src="/static/js/explorer.js?v=1.13.3.2"></script>
+  <script defer src="/static/js/mobile-diagrams.js?v=1.13.7"></script>
+  <script defer src="/static/js/nn-generator.js?v=1.14.2"></script>
+  <script src="/static/js/auth-ui.js?v=1.13.3"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
   <header class="topbar">
@@ -18,7 +21,7 @@
       <button type="button" id="btnToggleLeft" class="mobile-only-btn" title="Componentes">☰ Nodos</button>
       <span class="brand-dot"></span>
       <strong>StrataGrid</strong>
-      <span class="badge-step">v1.13.2</span>
+      <span class="badge-step">v1.14.2</span>
     </div>
 
     <div class="doc-meta">
@@ -31,6 +34,8 @@
       <button type="button" id="btnImportCompose" class="btn-ghost" title="Generar diagrama desde docker-compose.yml">📄 Compose</button>
       <button type="button" id="btnImportMermaid" class="btn-ghost" title="Importar código Mermaid (flowchart / graph)">🧜 Mermaid</button>
       <button type="button" id="btnImportK8sSql" class="btn-ghost" title="Importar Kubernetes YAML o SQL DDL">☸ K8s / SQL</button>
+      <button type="button" id="btnAddLatex" class="btn-ghost" title="Insertar fórmula matemática en LaTeX">∑ LaTeX</button>
+      <button type="button" id="btnOpenNN" class="btn-ghost" title="Generador nativo de Redes Neuronales (Autoencoder / MLP)">🧠 Red Neuronal</button>
       <button type="button" id="btnLayoutLR" class="btn-ghost" title="Auto-Layout Horizontal (LR)">⇄ LR</button>
       <button type="button" id="btnLayoutTD" class="btn-ghost" title="Auto-Layout Vertical (TD)">⇅ TD</button>
       <select id="themeSelectV14" class="btn-ghost" title="Tema visual del diagrama" style="padding:4px 8px;">
@@ -217,7 +222,7 @@
 
   <div id="toast" class="toast hidden"></div>
 
-<script type="module" src="/static/js/canvas.js?v=1.13.2"></script>
+<script type="module" src="/static/js/canvas.js?v=1.14.2"></script>
     <!-- Modal Importar Docker Compose -->
   <div id="composeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-card">

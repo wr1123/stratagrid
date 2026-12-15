@@ -80,19 +80,18 @@
   }
 
   function getCurrentSvgMarkup() {
-    if (typeof buildExportSvg === "function") return buildExportSvg();
-    const svg = document.querySelector(".canvas-stage svg, svg#diagramSvg, svg");
-    if (!svg) return null;
-    const clone = svg.cloneNode(true);
-    if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    if (!clone.getAttribute("viewBox")) {
-      const r = svg.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        clone.setAttribute("viewBox", `0 0 ${Math.round(r.width)} ${Math.round(r.height)}`);
-      }
-    }
-    return new XMLSerializer().serializeToString(clone);
+  if (typeof window.buildExportSvg === "function") {
+    return window.buildExportSvg({
+      theme: (window.state && window.state.theme) || "dark",
+      transparentBg: false,
+    });
   }
+  const svg = document.querySelector("svg#diagramSvg");
+  if (!svg) return null;
+  const clone = svg.cloneNode(true);
+  if (!clone.getAttribute("xmlns")) clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  return new XMLSerializer().serializeToString(clone);
+}
 
 
   function sgConfirm({ title = "Confirmar acción", message = "", confirmLabel = "Confirmar", danger = false }) {

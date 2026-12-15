@@ -149,6 +149,21 @@ function showToast(msg) {
   showToast._t = setTimeout(() => toastEl.classList.add("hidden"), 2400);
 }
 
+function renderRichTextHtml(raw, fallbackColor) {
+  const txt = String(raw || "");
+  if (!txt || typeof window.katex === "undefined" || !txt.includes("$")) return null;
+  const html = txt
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, e) => {
+      try { return window.katex.renderToString(e.trim(), { displayMode: true, throwOnError: false }); }
+      catch { return escapeHtml(e); }
+    })
+    .replace(/\$([^$\n]+?)\$/g, (_, e) => {
+      try { return window.katex.renderToString(e.trim(), { displayMode: false, throwOnError: false }); }
+      catch { return escapeHtml(e); }
+    });
+  return `<div class="sg-katex-fo" style="color:${fallbackColor || "var(--diag-ink)"}">${html}</div>`;
+}
+
 function escapeHtml(str = "") {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -523,6 +538,35 @@ function renderDiagram() {
         <text x="14" y="26" fill="var(--diag-ink)" font-size="12" font-weight="700">${escapeHtml(node.title)}</text>
         <text x="14" y="45" fill="var(--diag-muted)" font-size="11">${escapeHtml(node.subtitle)}</text>
       `;
+    } else if (node.kind === "neuron") {
+      const r = Math.min(node.width, node.height) / 2, cx = node.width / 2, cy = node.height / 2;
+      const fillOp = node.meta?.fillOpacity ?? 0.34;
+      bodyHtml = `<circle class="node-outline" cx="${cx}" cy="${cy}" r="${r + 2}" fill="transparent" />`
+        + `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${node.accent}" fill-opacity="${fillOp}" stroke="${node.accent}" stroke-width="1.35" />`;
+    } else if (node.kind === "ellipsis") {
+      bodyHtml = `<rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" fill="transparent" />`
+        + `<text x="${node.width / 2}" y="${node.height / 2 + 7}" text-anchor="middle" fill="${node.accent}" font-size="22" font-weight="700">⋮</text>`;
+    } else if (node.kind === "nn_header") {
+      const cx = node.width / 2, actRaw = node.meta?.act || "";
+      const katexAct = renderRichTextHtml(actRaw, "var(--diag-muted)");
+      const actSvg = katexAct
+        ? `<foreignObject x="0" y="39" width="${node.width}" height="28">${katexAct}</foreignObject>`
+        : `<text x="${cx}" y="54" text-anchor="middle" fill="var(--diag-muted)" font-size="11.5">${escapeHtml(actRaw)}</text>`;
+      bodyHtml = `<rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" fill="transparent" />`
+        + `<text x="${cx}" y="18" text-anchor="middle" fill="${node.accent}" font-size="13.5" font-weight="700">${escapeHtml(node.title)}</text>`
+        + `<text x="${cx}" y="36" text-anchor="middle" fill="var(--diag-ink)" font-size="12">${escapeHtml(node.subtitle || "")}</text>${actSvg}`;
+    } else if (node.kind === "nn_bracket") {
+      const w = node.width;
+      bodyHtml = `<rect class="node-outline" x="0" y="0" width="${w}" height="${node.height}" fill="transparent" />`
+        + `<polyline points="0,0 0,8 ${w},8 ${w},0" fill="none" stroke="${node.accent}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />`
+        + `<text x="${w / 2}" y="27" text-anchor="middle" fill="${node.accent}" font-size="12.5" font-weight="700">${escapeHtml(node.title)}</text>`;
+    } else if (node.kind === "formula") {
+      const katexHtml = renderRichTextHtml(node.title || "$$E=mc^2$$", "var(--diag-ink)")
+        || `<div class="sg-katex-fo" style="color:var(--diag-ink);font-family:ui-monospace,monospace;">${escapeHtml(node.title || "")}</div>`;
+      const box = node.meta?.framed !== false
+        ? `<rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" rx="10" fill="var(--diag-card)" stroke="${node.accent || "#334155"}" stroke-width="1.2" />`
+        : `<rect class="node-outline" x="0" y="0" width="${node.width}" height="${node.height}" fill="transparent" />`;
+      bodyHtml = `${box}<foreignObject x="8" y="4" width="${Math.max(20, node.width - 16)}" height="${Math.max(20, node.height - 8)}">${katexHtml}</foreignObject>`;
     } else {
       const glyph = GLYPHS[node.icon] || GLYPHS.container;
       const cx = node.width / 2;
@@ -566,6 +610,7 @@ let connectingFrom = null;
 function attachNodeInteractions(el, node) {
   el.querySelectorAll(".node-port").forEach((portEl) => {
     portEl.addEventListener("pointerdown", (e) => {
+      if (IS_EMBED) return;
       e.stopPropagation();
       const portName = portEl.dataset.port;
       const startPt = getPortCoords(node, portName);
@@ -765,6 +810,7 @@ function attachNodeInteractions(el, node) {
 
   // Soporte táctil nativo directo para iOS Safari / Android Chrome
   el.addEventListener("touchstart", (e) => {
+    if (IS_EMBED || node.locked) return;
     if (e.touches.length !== 1) return;
     const t = e.touches[0];
     if (e.target.classList.contains("node-port")) return;
@@ -783,6 +829,7 @@ function attachNodeInteractions(el, node) {
   }, { passive: false });
 
   el.addEventListener("touchmove", (e) => {
+    if (IS_EMBED) return;
     if (e.touches.length !== 1) return;
     const t = e.touches[0];
     if (el._touchResize) {
@@ -830,7 +877,7 @@ svg.addEventListener("pointermove", (e) => {
     state.viewport.x = e.clientX - panStart.x;
     state.viewport.y = e.clientY - panStart.y;
     svg.addEventListener("touchstart", (e) => {
-  if (e.target.closest(".diag-node") || e.target.closest(".diag-edge")) return;
+  if (!IS_EMBED && (e.target.closest(".diag-node") || e.target.closest(".diag-edge"))) return;
   if (e.touches.length === 1) {
     const t = e.touches[0];
     svg._touchPan = { sx: t.clientX - state.viewport.x, sy: t.clientY - state.viewport.y };
@@ -886,7 +933,7 @@ applyViewport();
     const dx = e.touches[0].clientX - e.touches[1].clientX;
     const dy = e.touches[0].clientY - e.touches[1].clientY;
     const dist = Math.hypot(dx, dy);
-    const nextScale = Math.min(2.4, Math.max(0.35, svg._pinch.scale * (dist / svg._pinch.dist)));
+    const nextScale = Math.min(2.4, Math.max(0.15, svg._pinch.scale * (dist / svg._pinch.dist)));
     state.viewport.scale = Number(nextScale.toFixed(2));
     applyViewport();
   }
@@ -1680,6 +1727,7 @@ let isPanning = false;
 let panStart = { x: 0, y: 0 };
 
 svg.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch") return;
   const hitNodeEl = e.target.closest?.(".diag-node");
   const hitNodeObj = hitNodeEl ? state.nodes.find((n) => n.id === hitNodeEl.dataset.id) : null;
   const isBg = e.target.id === "gridBackdrop" || e.target === svg || (lassoMode && hitNodeObj?.kind === "group");
@@ -1778,7 +1826,7 @@ svg.addEventListener("wheel", (e) => {
   const mx = e.clientX - rect.left;
   const my = e.clientY - rect.top;
   const factor = e.deltaY < 0 ? 1.1 : 0.9;
-  const nextScale = Math.min(2.5, Math.max(0.35, state.viewport.scale * factor));
+  const nextScale = Math.min(2.5, Math.max(0.15, state.viewport.scale * factor));
   const ratio = nextScale / state.viewport.scale;
   state.viewport.x = mx - (mx - state.viewport.x) * ratio;
   state.viewport.y = my - (my - state.viewport.y) * ratio;
@@ -1791,7 +1839,7 @@ document.getElementById("btnZoomIn").addEventListener("click", () => {
   applyViewport();
 });
 document.getElementById("btnZoomOut").addEventListener("click", () => {
-  state.viewport.scale = Math.max(0.35, state.viewport.scale / 1.15);
+  state.viewport.scale = Math.max(0.15, state.viewport.scale / 1.15);
   applyViewport();
 });
 document.getElementById("btnZoomReset").addEventListener("click", () => {
@@ -2016,7 +2064,7 @@ function fitDiagramToViewport(padding = 48) {
   const bh = Math.max(100, maxY - minY);
   const scale = Math.min(
     1.25,
-    Math.max(0.25, Math.min((rect.width - padding * 2) / bw, (rect.height - padding * 2) / bh))
+    Math.max(0.15, Math.min((rect.width - padding * 2) / bw, (rect.height - padding * 2) / bh))
   );
   state.viewport.scale = scale;
   state.viewport.x = (rect.width - bw * scale) / 2 - minX * scale;
@@ -2191,4 +2239,178 @@ window.state = state;
 if (typeof loadDocumentObject === "function") window.loadDocumentObject = loadDocumentObject;
 if (typeof fitDiagramToViewport === "function") window.fitDiagramToViewport = fitDiagramToViewport;
 if (typeof showToast === "function") window.showToast = showToast;
-if (typeof buildExportSvg === "function") window.buildExportSvg = buildExportSvg;
+window.buildExportSvg = (opts = {}) => generateCleanSvg(state, {
+  theme: opts.theme || state.theme || "dark",
+  transparentBg: Boolean(opts.transparentBg),
+});
+
+// --- Auto-encuadre responsivo y gestos táctiles en modo embed (v1.13.7) ---
+window.fitDiagramToViewport = fitDiagramToViewport;
+if (IS_EMBED && stage && svg) {
+  let lastFitW = 0;
+  let lastFitH = 0;
+  const refitEmbed = (force = false) => {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width || !rect.height || !state.nodes.length) return;
+    if (!force && Math.abs(rect.width - lastFitW) < 8 && Math.abs(rect.height - lastFitH) < 8) return;
+    lastFitW = rect.width;
+    lastFitH = rect.height;
+    const pad = rect.width <= 640 ? 14 : 32;
+    requestAnimationFrame(() => fitDiagramToViewport(pad));
+  };
+
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => refitEmbed(false)).observe(stage);
+  }
+  window.addEventListener("resize", () => refitEmbed(false));
+  window.addEventListener("orientationchange", () => setTimeout(() => refitEmbed(true), 180));
+  [80, 250, 600, 1100].forEach((ms) => setTimeout(() => refitEmbed(true), ms));
+
+  // Controlador único en captura: 1 dedo = pan, 2 dedos = pinch-to-zoom anclado al centro
+  let panOrigin = null;
+  let pinchOrigin = null;
+
+  const isControlTarget = (t) => Boolean(t && t.closest && t.closest("button, a, .zoom-hud, .sg-mobile-fit"));
+  const touchDist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+  const touchMid = (a, b) => ({ x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 });
+
+  stage.addEventListener("touchstart", (e) => {
+    if (isControlTarget(e.target)) return;
+    if (e.touches.length === 1) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pinchOrigin = null;
+      const t = e.touches[0];
+      panOrigin = { x: t.clientX - state.viewport.x, y: t.clientY - state.viewport.y };
+    } else if (e.touches.length === 2) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      panOrigin = null;
+      const rect = svg.getBoundingClientRect();
+      const mid = touchMid(e.touches[0], e.touches[1]);
+      pinchOrigin = {
+        dist: Math.max(10, touchDist(e.touches[0], e.touches[1])),
+        scale: state.viewport.scale,
+        vx: state.viewport.x,
+        vy: state.viewport.y,
+        mx: mid.x - rect.left,
+        my: mid.y - rect.top,
+      };
+    }
+  }, { capture: true, passive: false });
+
+  stage.addEventListener("touchmove", (e) => {
+    if (isControlTarget(e.target)) return;
+    if (e.touches.length === 1 && panOrigin) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const t = e.touches[0];
+      state.viewport.x = t.clientX - panOrigin.x;
+      state.viewport.y = t.clientY - panOrigin.y;
+      applyViewport();
+    } else if (e.touches.length === 2 && pinchOrigin) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const rect = svg.getBoundingClientRect();
+      const dist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+      const mid = touchMid(e.touches[0], e.touches[1]);
+      const curMx = mid.x - rect.left;
+      const curMy = mid.y - rect.top;
+      const nextScale = Math.min(3.0, Math.max(0.15, pinchOrigin.scale * (dist / pinchOrigin.dist)));
+      const ratio = nextScale / pinchOrigin.scale;
+      state.viewport.scale = nextScale;
+      state.viewport.x = curMx - (pinchOrigin.mx - pinchOrigin.vx) * ratio;
+      state.viewport.y = curMy - (pinchOrigin.my - pinchOrigin.vy) * ratio;
+      applyViewport();
+    }
+  }, { capture: true, passive: false });
+
+  stage.addEventListener("touchend", (e) => {
+    if (isControlTarget(e.target)) return;
+    if (e.touches.length === 1) {
+      pinchOrigin = null;
+      const t = e.touches[0];
+      panOrigin = { x: t.clientX - state.viewport.x, y: t.clientY - state.viewport.y };
+    } else if (e.touches.length === 0) {
+      panOrigin = null;
+      pinchOrigin = null;
+    }
+  }, { capture: true, passive: true });
+}
+
+// --- Descarga SVG / PNG en modo embed (v1.13.8) ---
+if (IS_EMBED) {
+  const embedSlug = () =>
+    (state.title || "arquitectura")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "arquitectura";
+
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+  };
+
+  async function runEmbedExport(format, scale = 2) {
+    const theme = state.theme || "dark";
+    const name = `${embedSlug()}-${theme}`;
+    if (format === "svg") {
+      const svgStr = generateCleanSvg(state, { theme, transparentBg: false });
+      downloadBlob(new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" }), `${name}.svg`);
+      return;
+    }
+    if (format === "png") {
+      const blob = await exportSvgToPng(state, { theme, transparentBg: false, scale });
+      downloadBlob(blob, `${name}_${scale}x.png`);
+    }
+  }
+
+  if (!document.getElementById("sgEmbedExportBar")) {
+    const bar = document.createElement("div");
+    bar.id = "sgEmbedExportBar";
+    bar.className = "sg-embed-export";
+
+    const btnSvg = document.createElement("button");
+    btnSvg.type = "button";
+    btnSvg.textContent = "⬇ SVG";
+    btnSvg.title = "Descargar diagrama en SVG";
+    btnSvg.addEventListener("click", (e) => {
+      e.stopPropagation();
+      runEmbedExport("svg");
+    });
+
+    const btnPng = document.createElement("button");
+    btnPng.type = "button";
+    btnPng.textContent = "⬇ PNG";
+    btnPng.title = "Descargar diagrama en PNG (2x)";
+    btnPng.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const prev = btnPng.textContent;
+      btnPng.disabled = true;
+      btnPng.textContent = "…";
+      try {
+        await runEmbedExport("png", 2);
+      } finally {
+        btnPng.disabled = false;
+        btnPng.textContent = prev;
+      }
+    });
+
+    bar.append(btnSvg, btnPng);
+    document.body.appendChild(bar);
+  }
+
+  window.addEventListener("message", (ev) => {
+    const msg = ev.data;
+    if (!msg || msg.type !== "stratagrid:export") return;
+    runEmbedExport(msg.format === "png" ? "png" : "svg", Number(msg.scale) || 2).catch(() => {});
+  });
+}
