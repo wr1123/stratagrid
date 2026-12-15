@@ -61,7 +61,7 @@ async fn prune_sessions(dir: &Path) {
             files.push((mtime, p));
         }
     }
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, old) in files.into_iter().skip(MAX_SESSIONS_PER_USER) {
         let _ = tokio::fs::remove_file(old).await;
     }
@@ -108,7 +108,7 @@ async fn list_sessions(
         }
     }
 
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     let sessions: Vec<Value> = rows.into_iter().map(|(_, v)| v).collect();
     Ok(Json(json!({ "sessions": sessions })))
 }

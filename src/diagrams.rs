@@ -108,7 +108,7 @@ async fn list_diagrams(
         }
     }
 
-    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    entries.sort_by_key(|a| std::cmp::Reverse(a.0));
     let diagrams: Vec<Value> = entries.into_iter().map(|(_, v)| v).collect();
     Ok(Json(json!({ "diagrams": diagrams })))
 }

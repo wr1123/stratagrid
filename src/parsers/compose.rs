@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{json, Value};
 use serde_yaml_ng::Value as YamlValue;
 
-const TECH_RULES: &[(&[&str], (&str, &str, &str))] = &[
+type TechRule = (&'static [&'static str], (&'static str, &'static str, &'static str));
+
+const TECH_RULES: &[TechRule] = &[
     (&["postgres", "postgis", "timescale"], ("postgres", "PostgreSQL", "#336791")),
     (&["mysql", "mariadb"], ("mysql", "MySQL", "#00758f")),
     (&["mongo"], ("mongo", "MongoDB", "#47a248")),
