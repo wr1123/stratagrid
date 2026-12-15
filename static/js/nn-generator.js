@@ -256,32 +256,32 @@
       modal.id = "sgNnModal";
       modal.className = "modal-backdrop";
       modal.innerHTML = `
-        <div class="modal-card" style="max-width:520px;width:94vw;">
-          <div class="modal-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <strong>🧠 Generador de Red Neuronal</strong>
-            <button type="button" id="sgNnClose" class="btn-ghost">✕</button>
+        <div class="modal-card" style="max-width:580px;width:94vw;padding:24px 26px 22px;border-radius:14px;box-sizing:border-box;">
+          <div class="modal-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid rgba(148,163,184,0.16);">
+            <strong style="font-size:15px;letter-spacing:0.01em;">🧠 Generador de Red Neuronal</strong>
+            <button type="button" id="sgNnClose" class="btn-ghost" style="padding:4px 9px;">✕</button>
           </div>
-          <div style="display:grid;gap:10px;font-size:13px;">
-            <label style="display:grid;gap:4px;">
-              <span>Plantilla rápida</span>
-              <select id="sgNnPreset" style="padding:7px 9px;border-radius:8px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;">
+          <div style="display:grid;gap:14px;font-size:13px;">
+            <label style="display:grid;gap:6px;">
+              <span style="color:#cbd5e1;font-size:12.5px;font-weight:500;">Plantilla rápida</span>
+              <select id="sgNnPreset" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:9px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-size:13.5px;">
                 <option value="autoencoder">Autoencoder Denso (24 → 32 → 8 → 32 → 24)</option>
                 <option value="mlp">MLP Clasificador (12 → 24 → 16 → 4)</option>
                 <option value="deep_ae">Autoencoder Profundo (64 → 32 → 16 → 4 → 16 → 32 → 64)</option>
               </select>
             </label>
-            <label style="display:grid;gap:4px;">
-              <span>Título del diagrama</span>
-              <input id="sgNnTitle" type="text" style="padding:7px 9px;border-radius:8px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;" />
+            <label style="display:grid;gap:6px;">
+              <span style="color:#cbd5e1;font-size:12.5px;font-weight:500;">Título del diagrama</span>
+              <input id="sgNnTitle" type="text" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:9px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-size:13.5px;" />
             </label>
-            <label style="display:grid;gap:4px;">
-              <span>Neuronas por capa (separadas por coma)</span>
-              <input id="sgNnLayers" type="text" style="padding:7px 9px;border-radius:8px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-family:monospace;" />
+            <label style="display:grid;gap:6px;">
+              <span style="color:#cbd5e1;font-size:12.5px;font-weight:500;">Neuronas por capa (separadas por coma)</span>
+              <input id="sgNnLayers" type="text" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:9px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-family:monospace;font-size:13.5px;" />
             </label>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
-              <label style="display:grid;gap:4px;">
-                <span>Act. oculta</span>
-                <select id="sgNnHiddenAct" style="padding:7px;border-radius:8px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;">
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;">
+              <label style="display:grid;gap:6px;">
+                <span style="color:#cbd5e1;font-size:12.5px;font-weight:500;">Act. oculta</span>
+                <select id="sgNnHiddenAct" style="width:100%;box-sizing:border-box;padding:10px 10px;border-radius:9px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-size:13px;">
                   <option value="LeakyReLU(0.2)">LeakyReLU(0.2)</option>
                   <option value="ReLU">ReLU</option>
                   <option value="GELU">GELU</option>
@@ -289,8 +289,8 @@
                 </select>
               </label>
               <label style="display:grid;gap:4px;">
-                <span>Act. salida</span>
-                <select id="sgNnOutAct" style="padding:7px;border-radius:8px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;">
+                <span style="color:#cbd5e1;font-size:12.5px;font-weight:500;">Act. salida</span>
+                <select id="sgNnOutAct" style="width:100%;box-sizing:border-box;padding:10px 10px;border-radius:9px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-size:13px;">
                   <option value="Sigmoid → x̂">Sigmoid → x̂</option>
                   <option value="Softmax → ŷ">Softmax → ŷ</option>
                   <option value="Softplus → ŷ">Softplus → ŷ</option>
@@ -298,27 +298,27 @@
                 </select>
               </label>
               <label style="display:grid;gap:4px;">
-                <span>Máx. nodos/capa</span>
-                <input id="sgNnMaxVis" type="number" min="4" max="12" value="8" style="padding:7px;border-radius:8px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;" />
+                <span style="color:#cbd5e1;font-size:12.5px;font-weight:500;">Máx. nodos/capa</span>
+                <input id="sgNnMaxVis" type="number" min="4" max="12" value="8" style="width:100%;box-sizing:border-box;padding:10px 10px;border-radius:9px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-size:13px;" />
               </label>
             </div>
-            <label style="display:grid;gap:4px;">
-              <span>Fórmula LaTeX inferior (opcional, usa $$...$$)</span>
-              <input id="sgNnFormula" type="text" style="padding:7px 9px;border-radius:8px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-family:monospace;" />
+            <label style="display:grid;gap:6px;">
+              <span style="color:#cbd5e1;font-size:12.5px;font-weight:500;">Fórmula LaTeX inferior (opcional, usa $$...$$)</span>
+              <input id="sgNnFormula" type="text" style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:9px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;font-family:monospace;font-size:13px;" />
             </label>
-            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:2px;">
-              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+            <div style="display:flex;gap:18px;flex-wrap:wrap;padding:6px 2px;">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#e2e8f0;">
                 <input id="sgNnAnim" type="checkbox" checked />
                 <span>✨ Flujo sináptico animado</span>
               </label>
-              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#e2e8f0;">
                 <input id="sgNnBrackets" type="checkbox" checked />
                 <span>Llaves inferiores Encoder / Decoder</span>
               </label>
             </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
-              <button type="button" id="sgNnCancel" class="btn-ghost">Cancelar</button>
-              <button type="button" id="sgNnGenerate" class="btn-primary" style="padding:7px 14px;border-radius:8px;background:#2563eb;color:#fff;border:0;font-weight:600;cursor:pointer;">Generar en lienzo</button>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;padding-top:14px;border-top:1px solid rgba(148,163,184,0.16);">
+              <button type="button" id="sgNnCancel" class="btn-ghost" style="padding:8px 16px;">Cancelar</button>
+              <button type="button" id="sgNnGenerate" class="btn-primary" style="padding:8px 18px;border-radius:9px;background:#2563eb;color:#fff;border:0;font-weight:600;cursor:pointer;">Generar en lienzo</button>
             </div>
           </div>
         </div>

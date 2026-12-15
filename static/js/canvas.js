@@ -2414,3 +2414,24 @@ if (IS_EMBED) {
     runEmbedExport(msg.format === "png" ? "png" : "svg", Number(msg.scale) || 2).catch(() => {});
   });
 }
+
+// ---- Limpiar lienzo (con confirmación y soporte Ctrl+Z) ----
+(() => {
+  const btn = document.getElementById("btnClearCanvas");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    if (!state.nodes.length && !state.edges.length) {
+      showToast("El lienzo ya está vacío");
+      return;
+    }
+    if (!window.confirm("¿Limpiar todos los nodos y conexiones del lienzo? (Puedes deshacerlo con Ctrl+Z)")) return;
+    state.nodes = [];
+    state.edges = [];
+    if ("selectedNodeId" in state) state.selectedNodeId = null;
+    if ("selectedEdgeId" in state) state.selectedEdgeId = null;
+    if ("selectedId" in state) state.selectedId = null;
+    if (state.selectedIds && typeof state.selectedIds.clear === "function") state.selectedIds.clear();
+    commitChange();
+    showToast("🧹 Lienzo limpio (Ctrl+Z para deshacer)");
+  });
+})();
